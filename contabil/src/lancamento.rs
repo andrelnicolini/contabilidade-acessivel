@@ -1,14 +1,16 @@
+use serde::{Deserialize, Serialize};
 use time::Date;
 
 use crate::{Centavos, ErroContabil, Plano};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Lado {
     Debito,
     Credito,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Partida {
     pub conta: String,
     pub lado: Lado,

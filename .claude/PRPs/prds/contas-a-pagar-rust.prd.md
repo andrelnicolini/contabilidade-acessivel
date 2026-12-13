@@ -14,7 +14,7 @@ Pessoas sem formação contábil (indivíduos, famílias e pequenos negócios) c
 
 ## Proposed Solution
 
-Um app multiplataforma (desktop, Android e navegador) com interface única em Rust (Slint) que conversa com um servidor Rust (Axum + PostgreSQL) rodando no PC do autor. Toda informação é digitada uma vez e referenciada por ID (contato, conta bancária, conta contábil, centro de custo). Cada baixa de conta a pagar ou a receber gera automaticamente lançamentos em partida dobrada, garantidos pelo domínio (débitos = créditos), e o app mostra esses lançamentos de forma visual (razonetes em T), com explicação contextual ("?") para leigos. Escolhemos servidor central conectado (sem modo offline) por ser o caminho mais simples para um banco unificado.
+Um app multiplataforma (desktop, Android e navegador) com interface única em Rust (Slint) que conversa com um servidor Rust (Axum + SQLite) rodando no PC do autor. Toda informação é digitada uma vez e referenciada por ID (contato, conta bancária, conta contábil, centro de custo). Cada baixa de conta a pagar ou a receber gera automaticamente lançamentos em partida dobrada, garantidos pelo domínio (débitos = créditos), e o app mostra esses lançamentos de forma visual (razonetes em T), com explicação contextual ("?") para leigos. Escolhemos servidor central conectado (sem modo offline) por ser o caminho mais simples para um banco unificado.
 
 ## Key Hypothesis
 
@@ -109,12 +109,12 @@ Login → tela inicial (a pagar esta semana, saldo, resultado do mês) → "Nova
 **Feasibility**: MEDIUM. O domínio é bem conhecido; os riscos são o Slint em mobile/web e o servidor caseiro.
 
 **Architecture Notes**
-- Workspace Cargo com 3 crates: `core` (domínio: dinheiro em centavos `i64`, `Lancamento` que só se constrói balanceado, regras de baixa, juros e desconto), `server` (Axum + `sqlx` + PostgreSQL) e `app` (Slint: desktop, Android e WASM). `core` é compartilhado, então as regras são escritas uma vez só.
-- Sem modo offline: o app sempre chama a API, e só o servidor acessa o Postgres.
+- Workspace Cargo com 3 crates: `contabil` (domínio: dinheiro em centavos `i64`, `Lancamento` que só se constrói balanceado, regras de baixa, juros e desconto), `server` (Axum + `sqlx` + SQLite) e `app` (Slint: desktop, Android e WASM). `contabil` é compartilhado, então as regras são escritas uma vez só.
+- Sem modo offline: o app sempre chama a API, e só o servidor abre o arquivo do SQLite. Por isso o banco é unificado entre todos os dispositivos.
 - Banco relacional normalizado: cada campo repetido vira chave estrangeira, o que resolve o "digitar uma vez".
 - Partidas dobradas garantidas em duas camadas: tipo no `core` + checagem no banco (soma de débitos = soma de créditos por lançamento, via trigger ou checagem na transação).
 - Auditoria: tabela de eventos gravada na mesma transação de cada escrita.
-- Hospedagem: servidor + Postgres no PC do autor; o celular acessa fora de casa via Tailscale (grátis).
+- Hospedagem: servidor + arquivo SQLite (`contas.db`) no PC do autor; backup = copiar o arquivo; o celular acessa fora de casa via Tailscale (grátis).
 - Competência fixa: o lançamento de despesa/receita ocorre na data de competência; a baixa movimenta caixa/banco contra contas a pagar/receber.
 
 **Technical Risks**
@@ -142,7 +142,7 @@ Login → tela inicial (a pagar esta semana, saldo, resultado do mês) → "Nova
 |---|-------|-------------|--------|----------|---------|----------|
 | 1 | Teste técnico | Workspace + Slint "olá" em desktop, Android e WASM chamando um endpoint Axum | complete | - | - | [fase-1-teste-tecnico.plan.md](../plans/fase-1-teste-tecnico.plan.md) |
 | 2 | Núcleo contábil (`contabil`) | Dinheiro, plano de contas padrão, lançamento balanceado, regras de baixa, juros e desconto, com testes | complete | with 3 | 1 | [fase-2-nucleo-contabil.plan.md](../plans/fase-2-nucleo-contabil.plan.md) |
-| 3 | Servidor e banco | Schema Postgres, migrações, login, CRUD de cadastros, auditoria | pending | with 2 | 1 | - |
+| 3 | Servidor e banco | Schema SQLite, migrações, login, CRUD de cadastros, auditoria | complete | with 2 | 1 | [fase-3-servidor-banco.plan.md](../plans/fase-3-servidor-banco.plan.md) |
 | 4 | Pagar/receber + contabilidade visível | Contas a pagar e a receber, baixas, razonetes, razão, balancete, aging | pending | - | 2, 3 | - |
 | 5 | Relatórios + BI + ajuda | DRE, fluxo de caixa realizado, tela inicial com indicadores, "?" e glossário | pending | with 6 | 4 | - |
 | 6 | Conciliação + migração | Importação OFX/CSV e conciliação; importar o backup JSON do app atual | pending | with 5 | 4 | - |
@@ -197,7 +197,7 @@ As Fases 2 e 3 só dependem da estrutura da Fase 1 e não tocam os mesmos arquiv
 |----------|--------|--------------|-----------|
 | Linguagem | Rust (app e servidor) | Manter Electron/HTML | Pedido do autor; portfólio |
 | Interface | Slint | Dioxus, egui, Tauri | Um código para desktop, Android e WASM, sem HTML/webview; egui é fraco no mobile |
-| Backend | Axum + PostgreSQL + sqlx | SQLite local, Supabase | Banco unificado; padrão de mercado |
+| Backend | Axum + SQLite + sqlx (decidido 2026-12-13; antes PostgreSQL) | PostgreSQL, Supabase | Banco unificado via servidor único; nada para instalar; backup é copiar um arquivo; uso familiar fica muito abaixo do limite de escrita do SQLite. SQL mantido portável para migrar a PostgreSQL se houver muitos usuários |
 | Conectividade | Só online | Offline-first com sincronização | Offline dobraria o escopo |
 | Hospedagem | PC do autor + Tailscale | Nuvem grátis (Neon/Render) | Orçamento zero; portfólio |
 | Regime contábil | Competência fixa | Caixa; escolher por entidade | Mais correto e mais simples |
@@ -209,6 +209,10 @@ As Fases 2 e 3 só dependem da estrutura da Fase 1 e não tocam os mesmos arquiv
 | Descontos (Fase 2) | Comercial reduz a despesa/receita; financeiro vai para resultado financeiro na baixa | Tudo como "Descontos obtidos" | Separação contábil correta e mais didática |
 | Juros e multa (Fase 2) | Sugeridos (2% + 1% a.m. pro rata), editáveis na baixa | Só o excesso pago | Mantém a ajuda do app atual sem impor o valor |
 | Centro de custo (Fase 2) | Obrigatório em contas de resultado; padrão "Geral" | Opcional | Relatórios por centro sempre fecham |
+| Acesso (Fase 3) | Por entidade: usuário só vê entidades de que é membro | Todos veem tudo | Separar dados pessoais e da empresa entre pessoas |
+| Contatos no plano (Fase 3) | Conta única 2.1.1/1.1.3; saldo por contato vem do título | Subconta por contato | Plano enxuto para iniciantes |
+| Bancos no plano (Fase 3) | Subconta automática 1.1.2.NNN por conta bancária | Conta única | Saldo por banco e conciliação (Fase 6) |
+| Exclusão (Fase 3) | Inativar; lançamentos e auditoria imutáveis (correção por estorno) | Apagar | Não quebrar histórico nem a trilha de auditoria |
 | Nome do crate de regras | `contabil` | `core` | `core` colide com o crate base do Rust |
 | Slint segue? (Fase 1) | Sim: desktop, navegador e Android validados | Trocar de UI | O mesmo código rodou nas 3 plataformas contra o mesmo servidor |
 

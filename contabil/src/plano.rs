@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use crate::ErroContabil;
 
 /// Contas usadas automaticamente pelos eventos de baixa.
@@ -8,7 +10,8 @@ pub const DESCONTOS_CONCEDIDOS: &str = "5.2.2";
 /// Centro de custo que já vem cadastrado.
 pub const CENTRO_CUSTO_PADRAO: &str = "Geral";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Natureza {
     Ativo,
     Passivo,
@@ -41,14 +44,15 @@ impl Natureza {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Conta {
     pub codigo: String,
     pub nome: String,
     pub natureza: Natureza,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TipoEntidade {
     PessoaFisica,
     Empresa,

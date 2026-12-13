@@ -1,3 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["server", "app", "contabil"]
+
+# argon2 é lento de propósito; sem otimização os testes em debug levariam segundos por senha
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
