@@ -1,0 +1,155 @@
+import { Button, LineEdit, CheckBox, ScrollView, Palette } from "std-widgets.slint";
+import { Estado, Campos } from "estado.slint";
+import { Campo, TextoGrande, Cabecalho, LinhaTocavel } from "comum.slint";
+
+export component TelaCadastros inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    property <bool> categorias: Estado.cad-tipo == "contas";
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 8px;
+            Cabecalho {
+                horizontal-stretch: 1;
+                titulo: Estado.cad-tipo == "contatos" ? "Fornecedores e clientes"
+                    : Estado.cad-tipo == "contas-bancarias" ? "Contas bancárias"
+                    : Estado.cad-tipo == "centros-custo" ? "Centros de custo"
+                    : "Categorias";
+            }
+            if !root.categorias: Button { text: "+ Novo"; primary: true; clicked => { Estado.novo-cadastro(""); } }
+        }
+        CheckBox {
+            text: "Mostrar inativos";
+            checked <=> Estado.cad-inativos;
+            toggled => { Estado.recarregar-cadastros(); }
+        }
+        if root.categorias: Text {
+            text: "Use \"+ categoria\" ao lado de um grupo para criar uma categoria nova nele.";
+            font-size: 12px;
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
+        if Estado.cad-itens.length == 0 && !Estado.ocupado: Text { text: "Nada cadastrado ainda."; color: Palette.foreground; }
+        VerticalLayout {
+            for c in Estado.cad-itens: LinhaTocavel {
+                tocado => { if c.editavel { Estado.editar-cadastro(c); } }
+                Rectangle { width: c.nivel * 14px; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: c.nome + (c.ativo ? "" : "  (inativo)");
+                        color: Palette.foreground;
+                        font-weight: c.grupo || !c.editavel ? 600 : 400;
+                        wrap: word-wrap;
+                    }
+                    if c.detalhe != "": Text { text: c.detalhe; font-size: 12px; color: Palette.foreground; wrap: word-wrap; }
+                }
+                if c.grupo && c.ativo: Button { text: "+ categoria"; clicked => { Estado.novo-cadastro(c.chave); } }
+                if c.editavel: Text { text: "›"; color: Palette.foreground; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+export component TelaEditarCadastro inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    property <bool> contato: Estado.cad-tipo == "contatos";
+    // cópia local: o Rust só recebe o que foi digitado ao salvar
+    property <Campos> c: Estado.cad-campos;
+    property <string> nome: c.nome;
+    property <string> documento: c.documento;
+    property <string> email: c.email;
+    property <string> telefone: c.telefone;
+    property <string> pix: c.pix;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+        Cabecalho { titulo: Estado.cad-novo ? "Novo cadastro" : "Editar: " + root.c.nome; }
+        if Estado.cad-onde != "": Text { text: Estado.cad-onde; wrap: word-wrap; color: Palette.foreground; }
+        Campo {
+            rotulo: "Nome";
+            LineEdit { text <=> root.nome; }
+        }
+        if root.contato: Campo {
+            rotulo: "CPF ou CNPJ (opcional)";
+            LineEdit { text <=> root.documento; }
+        }
+        if root.contato: Campo {
+            rotulo: "E-mail (opcional)";
+            LineEdit { text <=> root.email; }
+        }
+        if root.contato: Campo {
+            rotulo: "Telefone (opcional)";
+            LineEdit { text <=> root.telefone; }
+        }
+        if root.contato: Campo {
+            rotulo: "Chave Pix (opcional)";
+            LineEdit { text <=> root.pix; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button {
+                text: "Salvar";
+                primary: true;
+                enabled: !Estado.ocupado;
+                clicked => {
+                    Estado.salvar-cadastro({
+                        nome: root.nome, documento: root.documento, email: root.email, telefone: root.telefone, pix: root.pix,
+                    });
+                }
+            }
+            if !Estado.cad-novo: Button {
+                text: Estado.cad-ativo ? "Inativar" : "Reativar";
+                enabled: !Estado.ocupado;
+                clicked => { Estado.alternar-ativo(); }
+            }
+        }
+        if !Estado.cad-novo && Estado.cad-ativo: Text {
+            text: "Inativar esconde dos formulários, mas guarda o histórico. Dá para reativar depois.";
+            font-size: 12px;
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
+    }
+}
+
+export component TelaEditarTitulo inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+        Cabecalho { titulo: "Editar: " + Estado.titulo.descricao; }
+        Campo {
+            rotulo: "Descrição";
+            LineEdit { text <=> Estado.editar-descricao; }
+        }
+        Campo {
+            rotulo: "Vencimento (dd/mm/aaaa)";
+            LineEdit { text <=> Estado.editar-vencimento; }
+        }
+        Campo {
+            rotulo: "Valor (R$)";
+            LineEdit { text <=> Estado.editar-valor; enabled: !Estado.editar-valor-travado; }
+        }
+        Text {
+            text: Estado.editar-valor-travado
+                ? "Esta conta já tem pagamento. Para mudar o valor, desfaça (estorne) o pagamento antes."
+                : "Mudar o valor gera um lançamento de ajuste pela diferença; o lançamento original fica como está.";
+            font-size: 12px;
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
+        Button {
+            text: "Salvar";
+            primary: true;
+            enabled: !Estado.ocupado;
+            clicked => { Estado.salvar-titulo(); }
+        }
+    }
+}

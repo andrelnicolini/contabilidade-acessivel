@@ -28,6 +28,10 @@ pub fn post(caminho: &str, corpo: Value, continuar: impl FnOnce(Value) + Send + 
     chamar(Method::POST, caminho, Some(corpo), continuar);
 }
 
+pub fn patch(caminho: &str, corpo: Value, continuar: impl FnOnce(Value) + Send + 'static) {
+    chamar(Method::PATCH, caminho, Some(corpo), continuar);
+}
+
 pub fn delete(caminho: &str) {
     chamar(Method::DELETE, caminho, None, |_| {});
 }
@@ -37,7 +41,9 @@ fn chamar(metodo: Method, caminho: &str, corpo: Option<Value>, continuar: impl F
     let mut req = Request::get(format!("{}{caminho}", base()));
     req.method = metodo;
     req.headers = Headers::new(&[("Accept", "application/json"), ("Content-Type", "application/json")]);
-    if let Some(token) = crate::token() {
+    let token = crate::token();
+    let com_sessao = token.is_some();
+    if let Some(token) = token {
         req.headers.insert("Authorization", format!("Bearer {token}"));
     }
     req.body = corpo.map(|c| c.to_string().into_bytes()).unwrap_or_default();
@@ -59,7 +65,7 @@ fn chamar(metodo: Method, caminho: &str, corpo: Option<Value>, continuar: impl F
             mudar_pendentes(-1);
             match resultado {
                 Ok(json) => continuar(json),
-                Err((401, _)) => crate::sem_sessao(),
+                Err((401, _)) => crate::sem_sessao(com_sessao),
                 Err((_, msg)) => crate::mostrar_erro(&msg),
             }
         });

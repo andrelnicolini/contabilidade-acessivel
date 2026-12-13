@@ -96,6 +96,18 @@ export component TelaMais inherits ScrollView {
     content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
     Coluna {
         TextoGrande { text: Estado.entidade-nome; }
+        VerticalLayout {
+            for item in [
+                { nome: "Fornecedores e clientes", tipo: "contatos" },
+                { nome: "Contas bancárias", tipo: "contas-bancarias" },
+                { nome: "Categorias", tipo: "contas" },
+                { nome: "Centros de custo", tipo: "centros-custo" },
+            ]: LinhaTocavel {
+                tocado => { Estado.abrir-cadastros(item.tipo); }
+                Text { text: item.nome; font-size: 16px; color: Palette.foreground; horizontal-stretch: 1; }
+                Text { text: "›"; font-size: 18px; color: Palette.foreground; }
+            }
+        }
         Button { text: "Trocar de entidade"; clicked => { Estado.trocar-entidade(); } }
         Button { text: "Sair"; clicked => { Estado.sair(); } }
     }

@@ -48,6 +48,29 @@ pub fn situacao(s: &str) -> &'static str {
     }
 }
 
+/// Código da próxima subconta de `pai`: maior filho direto + 1, comparando números ("5.1.10" vem depois de "5.1.9").
+pub fn proximo_codigo<'a>(pai: &str, codigos: impl IntoIterator<Item = &'a str>) -> String {
+    let prefixo = format!("{pai}.");
+    let maior = codigos
+        .into_iter()
+        .filter_map(|c| c.strip_prefix(&prefixo)?.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("{pai}.{}", maior + 1)
+}
+
+/// Faixa do aging da API → texto da tela.
+pub fn faixa(chave: &str) -> &'static str {
+    match chave {
+        "a_vencer" => "A vencer",
+        "1_30" => "1 a 30 dias",
+        "31_60" => "31 a 60 dias",
+        "61_90" => "61 a 90 dias",
+        "mais_90" => "Mais de 90 dias",
+        _ => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,5 +94,20 @@ mod tests {
         assert_eq!(valor(""), Some(0));
         assert_eq!(valor("30,5"), Some(3_050));
         assert_eq!(valor("abc"), None);
+    }
+
+    #[test]
+    fn proximo_codigo_de_subconta() {
+        assert_eq!(proximo_codigo("5.2", []), "5.2.1");
+        assert_eq!(proximo_codigo("5.1", ["5.1.1", "5.1.2", "5.1.6"]), "5.1.7");
+        assert_eq!(proximo_codigo("5.1", ["5.1.9", "5.1.10"]), "5.1.11");
+        // neto, outro pai e o próprio pai não contam
+        assert_eq!(proximo_codigo("5.1", ["5.1", "5.1.2", "5.1.2.1", "5.2.5", "5.10.9"]), "5.1.3");
+    }
+
+    #[test]
+    fn faixas_do_aging() {
+        assert_eq!(faixa("31_60"), "31 a 60 dias");
+        assert_eq!(faixa("mais_90"), "Mais de 90 dias");
     }
 }

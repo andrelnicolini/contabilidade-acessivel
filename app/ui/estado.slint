@@ -12,8 +12,20 @@ export struct NovaConta {
     quantidade: string,
 }
 
+export struct ContaBalancete { codigo: string, nome: string, nivel: int, saldo: string, analitica: bool }
+export struct Movimento { data: string, historico: string, valor: string, saldo: string, lancamento: int }
+export struct Faixa { nome: string, total: string, quantidade: int, itens: [Titulo] }
+export struct ItemCadastro {
+    chave: string, nome: string, detalhe: string, ativo: bool,
+    nivel: int, // recuo das categorias
+    editavel: bool,
+    grupo: bool, // aceita "+ categoria"
+}
+export struct Campos { nome: string, documento: string, email: string, telefone: string, pix: string }
+
 export global Estado {
-    // navegação: carregando, login, entidades, lista, detalhe, novo, baixa, razonete, mais
+    // navegação: carregando, login, entidades, lista, detalhe, novo, baixa, razonete, mais,
+    // contabilidade, balancete, razao, vencidos, cadastros, cadastro, editar-titulo
     in-out property <string> tela: "carregando";
     in-out property <string> aba: "pagar";
     in-out property <string> erro;
@@ -77,4 +89,55 @@ export global Estado {
     in-out property <string> lancamento-titulo;
     in-out property <string> lancamento-total;
     in-out property <[Razonete]> razonetes;
+
+    // tipo do título aberto (pagar/receber): o detalhe também abre pelos vencidos, fora das abas
+    in-out property <string> titulo-tipo: "pagar";
+    in-out property <bool> pode-editar;
+
+    // editar título
+    callback editar-titulo();
+    in-out property <string> editar-descricao;
+    in-out property <string> editar-vencimento;
+    in-out property <string> editar-valor;
+    in-out property <bool> editar-valor-travado;
+    callback salvar-titulo();
+
+    // balancete e razão
+    callback abrir-balancete();
+    in-out property <string> balancete-ate;
+    in-out property <[ContaBalancete]> balancete-contas;
+    in-out property <string> balancete-total;
+    callback atualizar-balancete();
+    callback abrir-razao(string); // código da conta
+    in-out property <string> razao-titulo;
+    in-out property <string> razao-de;
+    in-out property <string> razao-ate;
+    in-out property <string> razao-anterior;
+    in-out property <string> razao-final;
+    in-out property <[Movimento]> razao-movimentos;
+    callback atualizar-razao();
+    callback ver-movimento(int); // lançamento
+
+    // vencidos (aging)
+    callback abrir-vencidos(string); // pagar ou receber
+    in-out property <string> vencidos-tipo: "pagar";
+    in-out property <string> vencidos-data;
+    in-out property <[Faixa]> vencidos-faixas;
+    in-out property <string> vencidos-total;
+    callback atualizar-vencidos();
+
+    // cadastros: contatos, contas-bancarias, contas (categorias), centros-custo
+    callback abrir-cadastros(string);
+    in-out property <string> cad-tipo;
+    in-out property <bool> cad-inativos;
+    in-out property <[ItemCadastro]> cad-itens;
+    callback recarregar-cadastros();
+    callback editar-cadastro(ItemCadastro);
+    callback novo-cadastro(string); // grupo da categoria nova, ou "" nos outros tipos
+    in-out property <bool> cad-novo;
+    in-out property <string> cad-onde; // texto "em Despesas do dia a dia" da categoria nova
+    in-out property <bool> cad-ativo;
+    in-out property <Campos> cad-campos;
+    callback salvar-cadastro(Campos);
+    callback alternar-ativo();
 }

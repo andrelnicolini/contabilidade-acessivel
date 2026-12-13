@@ -56,7 +56,7 @@ export component TelaDetalhe inherits ScrollView {
     content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
     property <bool> confirmando-cancelamento;
     property <int> confirmando-estorno: -1;
-    property <bool> pagar: Estado.aba == "pagar";
+    property <bool> pagar: Estado.titulo-tipo == "pagar";
     VerticalLayout {
         padding: 12px;
         spacing: 10px;
@@ -78,6 +78,10 @@ export component TelaDetalhe inherits ScrollView {
                 text: root.pagar ? "Pagar" : "Receber";
                 primary: true;
                 clicked => { Estado.abrir-baixa(); }
+            }
+            if Estado.pode-editar: Button {
+                text: "Editar";
+                clicked => { Estado.editar-titulo(); }
             }
             if Estado.pode-cancelar && !root.confirmando-cancelamento: Button {
                 text: "Cancelar conta";

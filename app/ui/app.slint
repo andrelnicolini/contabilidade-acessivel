@@ -4,6 +4,8 @@ import { TelaLogin, TelaEntidades, TelaMais } from "inicio.slint";
 import { TelaLista, TelaDetalhe } from "titulos.slint";
 import { TelaNovaConta, TelaBaixa } from "formularios.slint";
 import { TelaRazonete } from "razonete.slint";
+import { TelaContabilidade, TelaBalancete, TelaRazao, TelaVencidos } from "contabilidade.slint";
+import { TelaCadastros, TelaEditarCadastro, TelaEditarTitulo } from "cadastros.slint";
 
 export { Estado }
 
@@ -70,6 +72,7 @@ export component Principal inherits Window {
                     alignment: start;
                     Aba { texto: "A pagar"; chave: "pagar"; }
                     Aba { texto: "A receber"; chave: "receber"; }
+                    Aba { texto: "Contabilidade"; chave: "contabil"; }
                     Aba { texto: "Mais"; chave: "mais"; }
                 }
             }
@@ -90,6 +93,13 @@ export component Principal inherits Window {
                 if Estado.tela == "baixa": TelaBaixa { }
                 if Estado.tela == "razonete": TelaRazonete { }
                 if Estado.tela == "mais": TelaMais { }
+                if Estado.tela == "contabilidade": TelaContabilidade { }
+                if Estado.tela == "balancete": TelaBalancete { }
+                if Estado.tela == "razao": TelaRazao { }
+                if Estado.tela == "vencidos": TelaVencidos { }
+                if Estado.tela == "cadastros": TelaCadastros { }
+                if Estado.tela == "cadastro": TelaEditarCadastro { }
+                if Estado.tela == "editar-titulo": TelaEditarTitulo { }
             }
         }
 
@@ -98,6 +108,7 @@ export component Principal inherits Window {
             spacing: 4px;
             Aba { texto: "A pagar"; chave: "pagar"; }
             Aba { texto: "A receber"; chave: "receber"; }
+            Aba { texto: "Contábil"; chave: "contabil"; }
             Aba { texto: "Mais"; chave: "mais"; }
         }
     }

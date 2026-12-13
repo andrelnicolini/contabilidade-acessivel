@@ -1,0 +1,195 @@
+import { Button, LineEdit, ScrollView, Palette } from "std-widgets.slint";
+import { Estado } from "estado.slint";
+import { Campo, TextoGrande, Cabecalho, Separador, LinhaTocavel } from "comum.slint";
+
+// Linha "rótulo ............ valor".
+component Par inherits HorizontalLayout {
+    in property <string> rotulo;
+    in property <string> valor;
+    in property <bool> forte;
+    spacing: 8px;
+    Text { text: root.rotulo; color: Palette.foreground; font-weight: root.forte ? 600 : 400; horizontal-stretch: 1; wrap: word-wrap; }
+    Text { text: root.valor; color: Palette.foreground; font-weight: root.forte ? 600 : 400; horizontal-alignment: right; }
+}
+
+// Campo de data com botão para buscar de novo.
+component FiltroData inherits HorizontalLayout {
+    in property <string> rotulo;
+    in-out property <string> data;
+    callback atualizar();
+    spacing: 8px;
+    alignment: start;
+    Campo {
+        rotulo: root.rotulo;
+        LineEdit { text <=> root.data; width: 150px; accepted => { root.atualizar(); } }
+    }
+    VerticalLayout {
+        alignment: end;
+        Button { text: "Atualizar"; enabled: !Estado.ocupado; clicked => { root.atualizar(); } }
+    }
+}
+
+export component TelaContabilidade inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        alignment: start;
+        TextoGrande { text: "Contabilidade"; }
+        Text { text: Estado.entidade-nome; color: Palette.foreground; }
+        for item[i] in [
+            { nome: "Balancete", detalhe: "Quanto tem em cada conta" },
+            { nome: "Vencidos a pagar", detalhe: "Contas atrasadas, por tempo de atraso" },
+            { nome: "Vencidos a receber", detalhe: "O que estão te devendo, por tempo de atraso" },
+        ]: LinhaTocavel {
+            tocado => {
+                if i == 0 { Estado.abrir-balancete(); }
+                else if i == 1 { Estado.abrir-vencidos("pagar"); }
+                else { Estado.abrir-vencidos("receber"); }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: item.nome; font-size: 16px; color: Palette.foreground; }
+                Text { text: item.detalhe; font-size: 12px; color: Palette.foreground; wrap: word-wrap; }
+            }
+            Text { text: "›"; font-size: 18px; color: Palette.foreground; vertical-alignment: center; }
+        }
+    }
+}
+
+export component TelaBalancete inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        Cabecalho { titulo: "Balancete"; }
+        FiltroData {
+            rotulo: "Até (dd/mm/aaaa)";
+            data <=> Estado.balancete-ate;
+            atualizar => { Estado.atualizar-balancete(); }
+        }
+        if Estado.balancete-contas.length == 0 && !Estado.ocupado: Text {
+            text: "Nada lançado até esta data.";
+            color: Palette.foreground;
+        }
+        VerticalLayout {
+            for c in Estado.balancete-contas: LinhaTocavel {
+                // só a conta final tem razão próprio; os grupos somam as de baixo
+                tocado => { if c.analitica { Estado.abrir-razao(c.codigo); } }
+                Rectangle { width: (c.nivel - 1) * 14px; }
+                Text {
+                    text: c.codigo + "  " + c.nome;
+                    color: Palette.foreground;
+                    font-weight: c.analitica ? 400 : 600;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                Text { text: c.saldo; color: Palette.foreground; font-weight: c.analitica ? 400 : 600; }
+                Text { text: c.analitica ? "›" : " "; color: Palette.foreground; width: 10px; }
+            }
+        }
+        Text { text: Estado.balancete-total; font-weight: 600; wrap: word-wrap; color: Palette.foreground; }
+        Text {
+            text: "Toque numa conta para ver cada movimento dela (o razão).";
+            font-size: 12px;
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
+    }
+}
+
+export component TelaRazao inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        Cabecalho { titulo: Estado.razao-titulo; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Campo {
+                rotulo: "De";
+                LineEdit { text <=> Estado.razao-de; width: 130px; accepted => { Estado.atualizar-razao(); } }
+            }
+            Campo {
+                rotulo: "Até";
+                LineEdit { text <=> Estado.razao-ate; width: 130px; accepted => { Estado.atualizar-razao(); } }
+            }
+            VerticalLayout {
+                alignment: end;
+                Button { text: "Atualizar"; enabled: !Estado.ocupado; clicked => { Estado.atualizar-razao(); } }
+            }
+        }
+        Par { rotulo: "Saldo antes do período"; valor: Estado.razao-anterior; }
+        Separador { }
+        if Estado.razao-movimentos.length == 0 && !Estado.ocupado: Text {
+            text: "Nenhum movimento no período.";
+            color: Palette.foreground;
+        }
+        VerticalLayout {
+            for m in Estado.razao-movimentos: LinhaTocavel {
+                tocado => { Estado.ver-movimento(m.lancamento); }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: m.data + " · " + m.historico; wrap: word-wrap; color: Palette.foreground; }
+                    Text { text: m.valor; font-size: 13px; color: Palette.foreground; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: "saldo"; font-size: 11px; horizontal-alignment: right; color: Palette.foreground; }
+                    Text { text: m.saldo; horizontal-alignment: right; color: Palette.foreground; }
+                }
+            }
+        }
+        Par { rotulo: "Saldo no fim do período"; valor: Estado.razao-final; forte: true; }
+        Text {
+            text: "Toque num movimento para ver o lançamento completo.";
+            font-size: 12px;
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
+    }
+}
+
+export component TelaVencidos inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    property <int> aberta: -1;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        Cabecalho { titulo: Estado.vencidos-tipo == "pagar" ? "Vencidos a pagar" : "Vencidos a receber"; }
+        FiltroData {
+            rotulo: "Na data (dd/mm/aaaa)";
+            data <=> Estado.vencidos-data;
+            atualizar => { Estado.atualizar-vencidos(); }
+        }
+        VerticalLayout {
+            for f[i] in Estado.vencidos-faixas: VerticalLayout {
+                LinhaTocavel {
+                    tocado => { root.aberta = root.aberta == i ? -1 : i; }
+                    Text { text: f.nome; color: Palette.foreground; horizontal-stretch: 1; font-weight: i > 0 && f.quantidade > 0 ? 600 : 400; }
+                    Text { text: f.quantidade == 1 ? "1 conta" : f.quantidade + " contas"; font-size: 12px; color: Palette.foreground; vertical-alignment: center; }
+                    Text { text: f.total; color: Palette.foreground; min-width: 100px; horizontal-alignment: right; }
+                    Text { text: f.quantidade == 0 ? " " : root.aberta == i ? "▾" : "›"; color: Palette.foreground; width: 12px; }
+                }
+                if root.aberta == i: VerticalLayout {
+                    padding-left: 16px;
+                    for t in f.itens: LinhaTocavel {
+                        tocado => { Estado.abrir-titulo(t.id); }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Text { text: t.descricao; font-weight: 600; overflow: elide; color: Palette.foreground; }
+                            Text { text: t.detalhe; font-size: 12px; wrap: word-wrap; color: Palette.foreground; }
+                        }
+                        Text { text: t.saldo; color: Palette.foreground; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+        Par { rotulo: "Total em aberto"; valor: Estado.vencidos-total; forte: true; }
+    }
+}

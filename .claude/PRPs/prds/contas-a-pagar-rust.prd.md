@@ -145,7 +145,7 @@ Login → tela inicial (a pagar esta semana, saldo, resultado do mês) → "Nova
 | 3 | Servidor e banco | Schema SQLite, migrações, login, CRUD de cadastros, auditoria | complete | with 2 | 1 | [fase-3-servidor-banco.plan.md](../plans/fase-3-servidor-banco.plan.md) |
 | 4A | Pagar/receber + contabilidade visível (API) | Títulos avulsos, parcelados e recorrentes; baixas, cancelamento e estorno; lançamento, razão, balancete e aging via API | complete | - | 2, 3 | [fase-4a-titulos-api.plan.md](../plans/fase-4a-titulos-api.plan.md) |
 | 4B | Telas do fluxo do MVP | Telas Slint: login lembrado, entidade, listas a pagar/receber, nova conta (avulsa/parcelada/mensal), baixa, razonete; navegação adaptativa; correções visuais da Fase 1 | complete | - | 4A | [fase-4b-telas-mvp.plan.md](../plans/fase-4b-telas-mvp.plan.md) |
-| 4C | Telas de contabilidade e cadastros | Razão, balancete, aging, cadastros completos (editar/inativar), ajuste de valor | pending | - | 4B | - |
+| 4C | Telas de contabilidade e cadastros | Razão, balancete, aging, cadastros completos (editar/inativar), ajuste de valor | complete | - | 4B | [fase-4c-telas-contabilidade-cadastros.plan.md](../plans/fase-4c-telas-contabilidade-cadastros.plan.md) |
 | 5 | Relatórios + BI + ajuda | DRE, fluxo de caixa realizado, tela inicial com indicadores, "?" e glossário | pending | with 6 | 4 | - |
 | 6 | Conciliação + migração | Importação OFX/CSV e conciliação; importar o backup JSON do app atual | pending | with 5 | 4 | - |
 | 7 | Empacotar para portfólio | Instalador Windows, APK, build web, README com prints e guia do Tailscale | pending | - | 5, 6 | - |
@@ -215,6 +215,9 @@ As Fases 2 e 3 só dependem da estrutura da Fase 1 e não tocam os mesmos arquiv
 | Navegação (Fase 4B) | Adaptativa: abas embaixo < 600 px, menu lateral acima | Abas em tudo | Não parecer app de celular esticado no PC |
 | Sessão (Fase 4B) | Lembrada por 30 dias no aparelho | Senha sempre | Uso diário em família |
 | Tema (Fase 4B) | Segue o sistema (claro/escuro) | Só claro | Sem configuração para o usuário |
+| Navegação (Fase 4C) | Quarta aba "Contabilidade" (balancete, razão, vencidos); cadastros em Mais | Tudo em Mais | Balancete a um toque |
+| Aging (Fase 4C) | Tela "Vencidos" própria, por faixa | Resumo no topo das listas | Não mexer nas listas da 4B |
+| Plano de contas (Fase 4C) | Criar categoria com código automático, renomear, inativar | Só renomear/inativar | Usuário não precisa saber o que é código contábil |
 | Divisão da Fase 4 | 4A API e 4B telas | Fase única | Validar as regras antes de desenhar telas; cada metade cabe numa sessão |
 | Parcelado (Fase 4) | Total reconhecido na compra; N títulos de parcela | Despesa por parcela | Competência correta |
 | Recorrente (Fase 4) | Gerar N meses na hora, cada um na sua competência | Um mês por vez | Aparece no aging e na previsão |

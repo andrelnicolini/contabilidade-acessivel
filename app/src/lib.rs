@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 mod api;
+mod cadastros;
+mod contabilidade;
 mod formato;
 mod sessao;
 
@@ -30,7 +32,13 @@ struct Local {
     categorias: Vec<String>,
     centros_ids: Vec<i64>,
     pagamento: Vec<String>,
-    voltar_para: String,
+    // "Voltar": telas de onde se veio; `origem` entra na pilha quando a tela nova abre de fato
+    pilha: Vec<String>,
+    origem: Option<String>,
+    razao_conta: String,
+    cadastros: Value,  // a lista aberta em Mais › cadastros
+    cad_chave: String, // id (ou código, nas categorias) do item em edição
+    cad_pai: String,   // grupo da categoria nova
 }
 
 thread_local! {
@@ -78,10 +86,32 @@ fn hoje_api() -> String {
 }
 
 fn ir(tela: &str) {
+    let atual = ui(|e| e.get_tela().to_string());
+    local(|l| {
+        if let Some(origem) = l.origem.take().filter(|o| o != tela && *o == atual) {
+            l.pilha.push(origem);
+        }
+    });
     ui(|e| {
         e.set_erro("".into());
         e.set_tela(tela.into());
     });
+}
+
+/// A próxima tela aberta empilha esta para o "Voltar"; se a busca falhar, nada é empilhado.
+fn daqui() {
+    let atual = ui(|e| e.get_tela().to_string());
+    local(|l| l.origem = Some(atual));
+}
+
+const DATA_INVALIDA: &str = "Data inválida. Use dia/mês/ano, por exemplo 05/03/2026.";
+
+fn data_ou_erro(texto: &str) -> Option<String> {
+    let data = formato::data_para_api(texto);
+    if data.is_none() {
+        mostrar_erro(DATA_INVALIDA);
+    }
+    data
 }
 
 // ---------- usados por `api` ----------
@@ -95,19 +125,21 @@ fn ocupado(sim: bool) {
 }
 
 fn mostrar_erro(msg: &str) {
+    local(|l| l.origem = None);
     ui(|e| e.set_erro(msg.into()));
 }
 
-/// 401: senha errada na tela de login, ou sessão vencida em qualquer outra.
-fn sem_sessao() {
-    local(|l| l.sessao = Value::Null);
+/// 401 sem sessão é o login que falhou; com sessão, ela venceu. Decidir pela requisição, e não pela
+/// tela, porque várias buscas da mesma sessão vencida respondem 401 juntas.
+fn sem_sessao(com_sessao: bool) {
+    local(|l| *l = Local::default());
     sessao::apagar();
+    let msg = if com_sessao {
+        "Sua sessão expirou. Entre de novo."
+    } else {
+        "Login ou senha incorretos. (Só o primeiro usuário pode se cadastrar sozinho.)"
+    };
     ui(|e| {
-        let msg = if e.get_tela() == "login" {
-            "Login ou senha incorretos. (Só o primeiro usuário pode se cadastrar sozinho.)"
-        } else {
-            "Sua sessão expirou. Entre de novo."
-        };
         e.set_tela("login".into());
         e.set_erro(msg.into());
     });
@@ -167,11 +199,16 @@ fn abrir_entidade(id: i64, nome: String) {
         sessao::gravar(&l.sessao);
     });
     ui(|e| e.set_entidade_nome(nome.into()));
+    recarregar_locais();
+    abrir_aba("pagar".into());
+}
+
+/// Cadastros ativos que os formulários usam nos seletores.
+fn recarregar_locais() {
     api::get(&ent("/contas"), |v| local(|l| l.contas = v));
     api::get(&ent("/contatos"), |v| local(|l| l.contatos = v));
     api::get(&ent("/centros-custo"), |v| local(|l| l.centros = v));
     api::get(&ent("/contas-bancarias"), |v| local(|l| l.bancos = v));
-    abrir_aba("pagar".into());
 }
 
 fn nome_conta(codigo: &str) -> String {
@@ -183,8 +220,16 @@ fn nome_conta(codigo: &str) -> String {
 // ---------- listas e detalhe ----------
 
 fn abrir_aba(aba: String) {
+    local(|l| {
+        l.pilha.clear();
+        l.origem = None;
+    });
     ui(|e| e.set_aba(aba.as_str().into()));
-    if aba == "mais" { ir("mais") } else { carregar_titulos() }
+    match aba.as_str() {
+        "mais" => ir("mais"),
+        "contabil" => ir("contabilidade"),
+        _ => carregar_titulos(),
+    }
 }
 
 fn carregar_titulos() {
@@ -273,6 +318,7 @@ fn abrir_titulo(id: i64) {
             })
             .collect();
         let cancelado = t["situacao"] == "cancelado";
+        let tipo = s(&t["tipo"]);
         let pode_cancelar = !cancelado && baixas.iter().all(|b| b.estornada);
         let pode_baixar = !cancelado && n(&t["saldo"]) > 0;
         ui(|e| {
@@ -282,6 +328,8 @@ fn abrir_titulo(id: i64) {
             e.set_titulo_gerados(modelo(gerados));
             e.set_pode_baixar(pode_baixar);
             e.set_pode_cancelar(pode_cancelar);
+            e.set_pode_editar(!cancelado);
+            e.set_titulo_tipo(tipo.into());
         });
         local(|l| l.titulo = t);
         ir("detalhe");
@@ -298,19 +346,24 @@ fn estornar_baixa(baixa: i64) {
     api::post(&ent(&format!("/baixas/{baixa}/estorno")), json!({ "data": hoje_api() }), move |_| abrir_titulo(id));
 }
 
+/// Reabre a tela anterior buscando os dados de novo (podem ter mudado); sem anterior, a da aba.
 fn voltar() {
-    let tela = ui(|e| e.get_tela().to_string());
-    let destino = if tela == "razonete" { local(|l| l.voltar_para.clone()) } else { String::new() };
-    match (tela.as_str(), destino.as_str()) {
-        ("baixa", _) | ("razonete", "detalhe") => abrir_titulo(titulo_aberto()),
-        _ => carregar_titulos(),
+    let (anterior, aba) = (local(|l| l.pilha.pop()), ui(|e| e.get_aba().to_string()));
+    match anterior.as_deref() {
+        Some("detalhe") => abrir_titulo(titulo_aberto()),
+        Some("lista") => carregar_titulos(),
+        Some("balancete") => contabilidade::carregar_balancete(),
+        Some("razao") => contabilidade::carregar_razao(),
+        Some("vencidos") => contabilidade::carregar_vencidos(),
+        Some("cadastros") => cadastros::carregar(),
+        Some(t @ ("contabilidade" | "mais")) => ir(t),
+        _ => abrir_aba(aba),
     }
 }
 
 // ---------- razonete ----------
 
-fn ver_lancamento(id: i64, voltar_para: &str) {
-    local(|l| l.voltar_para = voltar_para.into());
+fn ver_lancamento(id: i64) {
     api::get(&ent(&format!("/lancamentos/{id}")), |v| {
         let mut contas: Vec<(String, Vec<SharedString>, Vec<SharedString>)> = Vec::new();
         let mut total = 0;
@@ -400,7 +453,7 @@ fn salvar_conta(f: NovaConta) {
     let (Some(competencia), Some(vencimento)) =
         (formato::data_para_api(&f.competencia), formato::data_para_api(&f.vencimento))
     else {
-        return mostrar_erro("Data inválida. Use dia/mês/ano, por exemplo 05/03/2026.");
+        return mostrar_erro(DATA_INVALIDA);
     };
     let quantidade: Option<u32> = match f.forma {
         0 => None,
@@ -430,7 +483,7 @@ fn salvar_conta(f: NovaConta) {
         2 => corpo["recorrente_meses"] = json!(quantidade),
         _ => {}
     }
-    api::post(&ent("/titulos"), corpo, |v| ver_lancamento(n(&v["lancamentos"][0]), "lista"));
+    api::post(&ent("/titulos"), corpo, |v| ver_lancamento(n(&v["lancamentos"][0])));
 }
 
 // ---------- baixa ----------
@@ -490,9 +543,7 @@ fn confirmar_baixa() {
     let (data, valor, encargos, desconto, i) = ui(|e| {
         (e.get_baixa_data(), e.get_baixa_valor(), e.get_baixa_encargos(), e.get_baixa_desconto(), e.get_conta_pagamento_i())
     });
-    let Some(data) = formato::data_para_api(&data) else {
-        return mostrar_erro("Data inválida. Use dia/mês/ano, por exemplo 05/03/2026.");
-    };
+    let Some(data) = data_ou_erro(&data) else { return };
     let (Some(principal), Some(encargos), Some(desconto)) =
         (formato::valor(&valor), formato::valor(&encargos), formato::valor(&desconto))
     else {
@@ -502,7 +553,7 @@ fn confirmar_baixa() {
     let corpo = json!({ "data": data, "conta_pagamento": conta, "principal": principal,
                         "encargos": encargos, "desconto": desconto });
     let id = titulo_aberto();
-    api::post(&ent(&format!("/titulos/{id}/baixas")), corpo, |v| ver_lancamento(n(&v["lancamento_id"]), "detalhe"));
+    api::post(&ent(&format!("/titulos/{id}/baixas")), corpo, |v| ver_lancamento(n(&v["lancamento_id"])));
 }
 
 fn novo_banco(nome: String) {
@@ -531,18 +582,32 @@ fn ligar(e: Estado) {
     e.on_criar_entidade(|nome, empresa| criar_entidade(nome.into(), empresa));
     e.on_trocar_entidade(carregar_entidades);
     e.on_recarregar(carregar_titulos);
-    e.on_abrir_titulo(|id| abrir_titulo(id.into()));
+    e.on_abrir_titulo(|id| {
+        daqui();
+        abrir_titulo(id.into());
+    });
     e.on_cancelar_titulo(cancelar_titulo);
     e.on_estornar_baixa(|b| estornar_baixa(b.into()));
-    e.on_ver_lancamento(|l| ver_lancamento(l.into(), "detalhe"));
-    e.on_nova_conta(nova_conta);
+    e.on_ver_lancamento(|l| {
+        daqui();
+        ver_lancamento(l.into());
+    });
+    e.on_nova_conta(|| {
+        daqui();
+        nova_conta();
+    });
     e.on_novo_contato(|nome| novo_contato(nome.into()));
     e.on_salvar_conta(salvar_conta);
-    e.on_abrir_baixa(abrir_baixa);
+    e.on_abrir_baixa(|| {
+        daqui();
+        abrir_baixa();
+    });
     e.on_data_baixa_mudou(|t| data_baixa_mudou(t.into()));
     e.on_novo_banco(|nome| novo_banco(nome.into()));
     e.on_total_baixa(|v, j, d| total_baixa(&v, &j, &d));
     e.on_confirmar_baixa(confirmar_baixa);
+    contabilidade::ligar(&e);
+    cadastros::ligar(&e);
 }
 
 #[cfg_attr(target_family = "wasm", wasm_bindgen(start))]

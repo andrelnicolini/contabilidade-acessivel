@@ -106,7 +106,7 @@ export component TelaNovaConta inherits ScrollView {
 
 export component TelaBaixa inherits ScrollView {
     content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
-    property <bool> pagar: Estado.aba == "pagar";
+    property <bool> pagar: Estado.titulo-tipo == "pagar";
     VerticalLayout {
         padding: 12px;
         spacing: 10px;
