@@ -143,7 +143,8 @@ Login → tela inicial (a pagar esta semana, saldo, resultado do mês) → "Nova
 | 1 | Teste técnico | Workspace + Slint "olá" em desktop, Android e WASM chamando um endpoint Axum | complete | - | - | [fase-1-teste-tecnico.plan.md](../plans/fase-1-teste-tecnico.plan.md) |
 | 2 | Núcleo contábil (`contabil`) | Dinheiro, plano de contas padrão, lançamento balanceado, regras de baixa, juros e desconto, com testes | complete | with 3 | 1 | [fase-2-nucleo-contabil.plan.md](../plans/fase-2-nucleo-contabil.plan.md) |
 | 3 | Servidor e banco | Schema SQLite, migrações, login, CRUD de cadastros, auditoria | complete | with 2 | 1 | [fase-3-servidor-banco.plan.md](../plans/fase-3-servidor-banco.plan.md) |
-| 4 | Pagar/receber + contabilidade visível | Contas a pagar e a receber, baixas, razonetes, razão, balancete, aging | pending | - | 2, 3 | - |
+| 4A | Pagar/receber + contabilidade visível (API) | Títulos avulsos, parcelados e recorrentes; baixas, cancelamento e estorno; lançamento, razão, balancete e aging via API | complete | - | 2, 3 | [fase-4a-titulos-api.plan.md](../plans/fase-4a-titulos-api.plan.md) |
+| 4B | Pagar/receber + contabilidade visível (telas) | Telas Slint: login, entidade, cadastros, títulos, baixa, razonete, razão, balancete, aging; correções visuais da Fase 1 | pending | - | 4A | - |
 | 5 | Relatórios + BI + ajuda | DRE, fluxo de caixa realizado, tela inicial com indicadores, "?" e glossário | pending | with 6 | 4 | - |
 | 6 | Conciliação + migração | Importação OFX/CSV e conciliação; importar o backup JSON do app atual | pending | with 5 | 4 | - |
 | 7 | Empacotar para portfólio | Instalador Windows, APK, build web, README com prints e guia do Tailscale | pending | - | 5, 6 | - |
@@ -209,6 +210,10 @@ As Fases 2 e 3 só dependem da estrutura da Fase 1 e não tocam os mesmos arquiv
 | Descontos (Fase 2) | Comercial reduz a despesa/receita; financeiro vai para resultado financeiro na baixa | Tudo como "Descontos obtidos" | Separação contábil correta e mais didática |
 | Juros e multa (Fase 2) | Sugeridos (2% + 1% a.m. pro rata), editáveis na baixa | Só o excesso pago | Mantém a ajuda do app atual sem impor o valor |
 | Centro de custo (Fase 2) | Obrigatório em contas de resultado; padrão "Geral" | Opcional | Relatórios por centro sempre fecham |
+| Divisão da Fase 4 | 4A API e 4B telas | Fase única | Validar as regras antes de desenhar telas; cada metade cabe numa sessão |
+| Parcelado (Fase 4) | Total reconhecido na compra; N títulos de parcela | Despesa por parcela | Competência correta |
+| Recorrente (Fase 4) | Gerar N meses na hora, cada um na sua competência | Um mês por vez | Aparece no aging e na previsão |
+| Correções (Fase 4) | Cancelar título e estornar baixa por lançamento inverso | Só cancelar sem baixa | Lançamentos imutáveis; erro tem conserto visível no razão |
 | Acesso (Fase 3) | Por entidade: usuário só vê entidades de que é membro | Todos veem tudo | Separar dados pessoais e da empresa entre pessoas |
 | Contatos no plano (Fase 3) | Conta única 2.1.1/1.1.3; saldo por contato vem do título | Subconta por contato | Plano enxuto para iniciantes |
 | Bancos no plano (Fase 3) | Subconta automática 1.1.2.NNN por conta bancária | Conta única | Saldo por banco e conciliação (Fase 6) |

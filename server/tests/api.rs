@@ -364,3 +364,367 @@ async fn centro_custo_inativo_ou_conta_inativa_na_gravacao_e_recusado() {
     let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM lancamentos").fetch_one(&db).await.unwrap();
     assert_eq!(total, 0, "lançamento recusado não pode sobrar no banco");
 }
+
+// ---------- Fase 4A: títulos, baixas e relatórios ----------
+
+async fn geral(app: &Router, token: &str, e: i64) -> i64 {
+    let (_, centros) = req(app, "GET", &format!("/entidades/{e}/centros-custo"), Some(token), None).await;
+    centros[0]["id"].as_i64().unwrap()
+}
+
+/// Conta de luz de R$ 1.000, competência 10/01/2026, vencimento 20/01/2026; `extra` sobrescreve campos.
+async fn criar_titulo(app: &Router, token: &str, e: i64, extra: Value) -> (StatusCode, Value) {
+    let mut corpo = json!({
+        "tipo": "pagar", "descricao": "Luz", "conta_resultado": "5.1.1",
+        "centro_custo_id": geral(app, token, e).await, "competencia": "2026-01-10",
+        "vencimento": "2026-01-20", "valor": 100_000,
+    });
+    corpo.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    req(app, "POST", &format!("/entidades/{e}/titulos"), Some(token), Some(corpo)).await
+}
+
+async fn titulo_criado(app: &Router, token: &str, e: i64, extra: Value) -> i64 {
+    let (s, v) = criar_titulo(app, token, e, extra).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    v["titulos"][0]["id"].as_i64().unwrap()
+}
+
+async fn baixar(app: &Router, token: &str, e: i64, t: i64, corpo: Value) -> (StatusCode, Value) {
+    req(app, "POST", &format!("/entidades/{e}/titulos/{t}/baixas"), Some(token), Some(corpo)).await
+}
+
+async fn saldo_conta(app: &Router, token: &str, e: i64, conta: &str) -> i64 {
+    let (s, v) = req(app, "GET", &format!("/entidades/{e}/razao?conta={conta}&ate=2026-12-31"), Some(token), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v["saldo_final"].as_i64().unwrap()
+}
+
+async fn titulo(app: &Router, token: &str, e: i64, t: i64) -> Value {
+    req(app, "GET", &format!("/entidades/{e}/titulos/{t}"), Some(token), None).await.1
+}
+
+async fn sem_desbalanceados(db: &SqlitePool) {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM lancamentos_desbalanceados").fetch_one(db).await.unwrap();
+    assert_eq!(n, 0, "há lançamento desbalanceado");
+}
+
+#[tokio::test]
+async fn titulo_a_pagar_gera_despesa_e_passivo() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (_, v) = criar_titulo(&app, &token, e, json!({})).await;
+    let l = v["lancamentos"][0].as_i64().unwrap();
+    let (_, lanc) = req(&app, "GET", &format!("/entidades/{e}/lancamentos/{l}"), Some(&token), None).await;
+    assert_eq!(lanc["historico"], "Despesa: Luz");
+    assert_eq!(lanc["partidas"][0], json!({ "conta": "5.1.1", "nome_conta": lanc["partidas"][0]["nome_conta"],
+        "lado": "debito", "valor": 100_000, "centro_custo": "Geral" }));
+    assert_eq!((lanc["partidas"][1]["conta"].as_str(), lanc["partidas"][1]["lado"].as_str()), (Some("2.1.1"), Some("credito")));
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn titulo_a_receber_gera_ativo_e_receita() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    titulo_criado(&app, &token, e, json!({ "tipo": "receber", "conta_resultado": "4.1.1", "descricao": "Venda" })).await;
+    assert_eq!(saldo_conta(&app, &token, e, "1.1.3").await, 100_000);
+    assert_eq!(saldo_conta(&app, &token, e, "4.1.1").await, 100_000);
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn desconto_comercial_reduz_o_valor() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (_, v) = criar_titulo(&app, &token, e, json!({ "desconto_comercial": 10_000 })).await;
+    assert_eq!(v["titulos"][0]["valor"], 90_000);
+    assert_eq!(saldo_conta(&app, &token, e, "5.1.1").await, 90_000);
+}
+
+#[tokio::test]
+async fn parcelado_gera_um_lancamento_e_n_titulos_com_sobra_na_primeira() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (s, v) = criar_titulo(&app, &token, e, json!({ "valor": 10_000, "parcelas": 3 })).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["lancamentos"].as_array().unwrap().len(), 1);
+    let t = v["titulos"].as_array().unwrap();
+    let valores: Vec<i64> = t.iter().map(|x| x["valor"].as_i64().unwrap()).collect();
+    let vencimentos: Vec<&str> = t.iter().map(|x| x["vencimento"].as_str().unwrap()).collect();
+    assert_eq!(valores, [3_334, 3_333, 3_333]);
+    assert_eq!(vencimentos, ["2026-01-20", "2026-02-20", "2026-03-20"]);
+    let detalhe = titulo(&app, &token, e, t[2]["id"].as_i64().unwrap()).await;
+    assert_eq!((detalhe["parcela"].as_i64(), detalhe["total_parcelas"].as_i64()), (Some(3), Some(3)));
+    assert_eq!(saldo_conta(&app, &token, e, "2.1.1").await, 10_000);
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn recorrente_gera_um_lancamento_por_mes_com_vencimento_ajustado() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (s, v) = criar_titulo(&app, &token, e,
+        json!({ "competencia": "2026-01-31", "vencimento": "2026-01-31", "recorrente_meses": 3 })).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let lancamentos = v["lancamentos"].as_array().unwrap();
+    assert_eq!(lancamentos.len(), 3);
+    let vencimentos: Vec<&str> = v["titulos"].as_array().unwrap().iter().map(|x| x["vencimento"].as_str().unwrap()).collect();
+    assert_eq!(vencimentos, ["2026-01-31", "2026-02-28", "2026-03-31"]);
+    let (_, l2) = req(&app, "GET", &format!("/entidades/{e}/lancamentos/{}", lancamentos[1]), Some(&token), None).await;
+    assert_eq!((l2["data"].as_str(), l2["historico"].as_str()), (Some("2026-02-28"), Some("Despesa: Luz (2/3)")));
+    assert_eq!(saldo_conta(&app, &token, e, "5.1.1").await, 300_000);
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn regras_de_criacao_invalidas_sao_recusadas() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    for extra in [
+        json!({ "parcelas": 2, "recorrente_meses": 2 }),
+        json!({ "parcelas": 0 }),
+        json!({ "recorrente_meses": 61 }),
+        json!({ "conta_resultado": "4.1.1" }),
+        json!({ "tipo": "receber", "conta_resultado": "4.1.1", "conta_titulo": "2.1.1" }),
+        json!({ "conta_titulo": "1.1.1" }),
+        json!({ "centro_custo_id": 999 }),
+        json!({ "contato_id": 999 }),
+        json!({ "valor": 0 }),
+        json!({ "descricao": " " }),
+    ] {
+        let (s, v) = criar_titulo(&app, &token, e, extra.clone()).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{extra} -> {v}");
+    }
+    let (s, v) = criar_titulo(&app, &token, e, json!({ "vencimento": "2026-02-30" })).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(v["erro"].as_str().unwrap().contains("AAAA-MM-DD"), "{v}");
+    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM titulos").fetch_one(&db).await.unwrap();
+    assert_eq!(total, 0, "nada pode ser gravado quando a criação é recusada");
+}
+
+#[tokio::test]
+async fn titulo_e_lancamento_de_outra_entidade_dao_404() {
+    let (app, _, token) = logado().await;
+    let e1 = criar_entidade(&app, &token).await;
+    let e2 = criar_entidade(&app, &token).await;
+    let (_, v) = criar_titulo(&app, &token, e1, json!({})).await;
+    let (t, l) = (v["titulos"][0]["id"].as_i64().unwrap(), v["lancamentos"][0].as_i64().unwrap());
+    assert_eq!(req(&app, "GET", &format!("/entidades/{e2}/titulos/{t}"), Some(&token), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(req(&app, "GET", &format!("/entidades/{e2}/lancamentos/{l}"), Some(&token), None).await.0, StatusCode::NOT_FOUND);
+    let (s, _) = baixar(&app, &token, e2, t, json!({ "data": "2026-01-20", "conta_pagamento": "1.1.1" })).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn ajustar_valor_gera_lancamento_complementar() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({})).await;
+    let url = format!("/entidades/{e}/titulos/{t}");
+    assert_eq!(req(&app, "PATCH", &url, Some(&token), Some(json!({ "valor": 120_000 }))).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(saldo_conta(&app, &token, e, "2.1.1").await, 120_000);
+    req(&app, "PATCH", &url, Some(&token), Some(json!({ "valor": 90_000, "vencimento": "2026-01-25" }))).await;
+    assert_eq!(saldo_conta(&app, &token, e, "5.1.1").await, 90_000);
+    let d = titulo(&app, &token, e, t).await;
+    assert_eq!((d["valor"].as_i64(), d["vencimento"].as_str()), (Some(90_000), Some("2026-01-25")));
+    let motivos: Vec<&str> = d["lancamentos"].as_array().unwrap().iter().map(|l| l["motivo"].as_str().unwrap()).collect();
+    assert_eq!(motivos, ["reconhecimento", "ajuste", "ajuste"]);
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn cancelar_estorna_e_tira_da_lista_de_abertos() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({})).await;
+    let url = format!("/entidades/{e}/titulos/{t}/cancelamento");
+    assert_eq!(req(&app, "POST", &url, Some(&token), Some(json!({ "data": "2026-01-15" }))).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(saldo_conta(&app, &token, e, "5.1.1").await, 0);
+    assert_eq!(saldo_conta(&app, &token, e, "2.1.1").await, 0);
+    assert_eq!(req(&app, "GET", &format!("/entidades/{e}/titulos"), Some(&token), None).await.1, json!([]));
+    let (_, todos) = req(&app, "GET", &format!("/entidades/{e}/titulos?situacao=todos"), Some(&token), None).await;
+    assert_eq!(todos[0]["situacao"], "cancelado");
+    assert_eq!(req(&app, "POST", &url, Some(&token), Some(json!({ "data": "2026-01-15" }))).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY);
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn baixa_total_quita_o_titulo() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({})).await;
+    let (s, v) = baixar(&app, &token, e, t, json!({ "data": "2026-01-20", "conta_pagamento": "1.1.1" })).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!((v["saldo_restante"].as_i64(), v["encargos"].as_i64()), (Some(0), Some(0)));
+    assert_eq!(titulo(&app, &token, e, t).await["situacao"], "pago");
+    assert_eq!(saldo_conta(&app, &token, e, "2.1.1").await, 0);
+    assert_eq!(saldo_conta(&app, &token, e, "1.1.1").await, -100_000);
+    let (s, _) = baixar(&app, &token, e, t, json!({ "data": "2026-01-21", "conta_pagamento": "1.1.1" })).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "título pago não aceita nova baixa");
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn baixa_parcial_deixa_saldo_e_situacao_parcial() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({})).await;
+    let (_, v) = baixar(&app, &token, e, t, json!({ "data": "2026-01-20", "conta_pagamento": "1.1.1", "principal": 40_000 })).await;
+    assert_eq!(v["saldo_restante"], 60_000);
+    let d = titulo(&app, &token, e, t).await;
+    assert_eq!((d["situacao"].as_str(), d["saldo"].as_i64()), (Some("parcial"), Some(60_000)));
+    let (_, v) = baixar(&app, &token, e, t, json!({ "data": "2026-01-20", "conta_pagamento": "1.1.1" })).await;
+    assert_eq!(v["principal"], 60_000);
+    assert_eq!(titulo(&app, &token, e, t).await["situacao"], "pago");
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn baixa_invalida_e_recusada() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({})).await;
+    for corpo in [
+        json!({ "data": "2026-01-20", "conta_pagamento": "1.1.1", "principal": 100_001 }),
+        json!({ "data": "2026-01-20", "conta_pagamento": "1.1.1", "principal": 0 }),
+        json!({ "data": "2026-01-20", "conta_pagamento": "2.1.1" }),
+        json!({ "data": "2026-01-05", "conta_pagamento": "1.1.1" }),
+        json!({ "data": "2026-01-20", "conta_pagamento": "1.1.1", "desconto": 100_001 }),
+        json!({ "data": "2026-01-20", "conta_pagamento": "1.1.1", "encargos": -1 }),
+    ] {
+        let (s, v) = baixar(&app, &token, e, t, corpo.clone()).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{corpo} -> {v}");
+    }
+    let baixas: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM baixas").fetch_one(&db).await.unwrap();
+    assert_eq!(baixas, 0);
+}
+
+#[tokio::test]
+async fn baixa_com_atraso_sugere_multa_e_juros() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({})).await;
+    let (_, sug) = req(&app, "GET", &format!("/entidades/{e}/titulos/{t}/encargos?data=2026-02-19"), Some(&token), None).await;
+    assert_eq!(sug, json!({ "saldo": 100_000, "multa": 2_000, "juros": 1_000, "total": 3_000, "dias_atraso": 30 }));
+    let (_, v) = baixar(&app, &token, e, t, json!({ "data": "2026-02-19", "conta_pagamento": "1.1.1" })).await;
+    assert_eq!(v["encargos"], 3_000);
+    assert_eq!(saldo_conta(&app, &token, e, "5.2.1").await, 3_000);
+    assert_eq!(saldo_conta(&app, &token, e, "1.1.1").await, -103_000);
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn encargos_editados_e_desconto_financeiro_vao_para_as_contas_certas() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let atrasado = titulo_criado(&app, &token, e, json!({})).await;
+    baixar(&app, &token, e, atrasado, json!({ "data": "2026-02-19", "conta_pagamento": "1.1.1", "encargos": 500 })).await;
+    assert_eq!(saldo_conta(&app, &token, e, "5.2.1").await, 500);
+    let antecipado = titulo_criado(&app, &token, e, json!({})).await;
+    baixar(&app, &token, e, antecipado, json!({ "data": "2026-01-15", "conta_pagamento": "1.1.1", "desconto": 5_000 })).await;
+    assert_eq!(saldo_conta(&app, &token, e, "4.2.1").await, 5_000);
+    assert_eq!(saldo_conta(&app, &token, e, "1.1.1").await, -(100_500 + 95_000));
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn recebimento_com_juros_vai_para_4_2_2_e_entra_no_banco() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (_, banco) = req(&app, "POST", &format!("/entidades/{e}/contas-bancarias"), Some(&token),
+        Some(json!({ "nome": "Nubank" }))).await;
+    let t = titulo_criado(&app, &token, e, json!({ "tipo": "receber", "conta_resultado": "4.1.1" })).await;
+    let (s, v) = baixar(&app, &token, e, t,
+        json!({ "data": "2026-02-19", "conta_pagamento": banco["conta_codigo"], "encargos": 1_500 })).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(saldo_conta(&app, &token, e, "4.2.2").await, 1_500);
+    assert_eq!(saldo_conta(&app, &token, e, "1.1.2.001").await, 101_500);
+    assert_eq!(saldo_conta(&app, &token, e, "1.1.3").await, 0);
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn estornar_baixa_devolve_o_saldo() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({})).await;
+    let (_, b) = baixar(&app, &token, e, t, json!({ "data": "2026-02-19", "conta_pagamento": "1.1.1" })).await;
+    let url = format!("/entidades/{e}/baixas/{}/estorno", b["id"]);
+    let (s, v) = req(&app, "POST", &url, Some(&token), Some(json!({ "data": "2026-02-20" }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["saldo"], 100_000);
+    assert_eq!(saldo_conta(&app, &token, e, "2.1.1").await, 100_000);
+    assert_eq!(saldo_conta(&app, &token, e, "5.2.1").await, 0);
+    assert_eq!(saldo_conta(&app, &token, e, "1.1.1").await, 0);
+    let d = titulo(&app, &token, e, t).await;
+    assert_eq!(d["baixas"][0]["estornada"], true);
+    assert_eq!(d["lancamentos"].as_array().unwrap().last().unwrap()["motivo"], "estorno");
+    assert_eq!(req(&app, "POST", &url, Some(&token), Some(json!({ "data": "2026-02-20" }))).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY);
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn cancelar_ou_mudar_valor_com_baixa_ativa_e_recusado() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({})).await;
+    baixar(&app, &token, e, t, json!({ "data": "2026-01-20", "conta_pagamento": "1.1.1", "principal": 1_000 })).await;
+    let (s, _) = req(&app, "POST", &format!("/entidades/{e}/titulos/{t}/cancelamento"), Some(&token),
+        Some(json!({ "data": "2026-01-21" }))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _) = req(&app, "PATCH", &format!("/entidades/{e}/titulos/{t}"), Some(&token), Some(json!({ "valor": 1 }))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn razao_mostra_saldo_acumulado_e_saldo_anterior() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    titulo_criado(&app, &token, e, json!({})).await;
+    titulo_criado(&app, &token, e, json!({ "competencia": "2026-02-10", "valor": 50_000 })).await;
+    let (_, r) = req(&app, "GET", &format!("/entidades/{e}/razao?conta=2.1.1&ate=2026-12-31"), Some(&token), None).await;
+    let saldos: Vec<i64> = r["movimentos"].as_array().unwrap().iter().map(|m| m["saldo"].as_i64().unwrap()).collect();
+    assert_eq!(saldos, [100_000, 150_000]);
+    assert_eq!(r["natureza"], "passivo");
+    let (_, r) = req(&app, "GET", &format!("/entidades/{e}/razao?conta=2.1.1&de=2026-02-01&ate=2026-12-31"), Some(&token), None).await;
+    assert_eq!((r["saldo_anterior"].as_i64(), r["movimentos"].as_array().unwrap().len()), (Some(100_000), 1));
+    assert_eq!(r["saldo_final"], 150_000);
+    let (_, r) = req(&app, "GET", &format!("/entidades/{e}/razao?conta=2.1&ate=2026-12-31"), Some(&token), None).await;
+    assert_eq!(r["saldo_final"], 150_000, "conta sintética soma as filhas");
+}
+
+#[tokio::test]
+async fn balancete_fecha_e_respeita_a_data() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({})).await;
+    baixar(&app, &token, e, t, json!({ "data": "2026-02-19", "conta_pagamento": "1.1.1" })).await;
+    titulo_criado(&app, &token, e, json!({ "tipo": "receber", "conta_resultado": "4.1.1", "competencia": "2026-03-01" })).await;
+    let (_, b) = req(&app, "GET", &format!("/entidades/{e}/balancete?ate=2026-12-31"), Some(&token), None).await;
+    assert_eq!(b["total_debitos"], b["total_creditos"]);
+    let conta = |b: &Value, c: &str| b["contas"].as_array().unwrap().iter().find(|x| x["codigo"] == c).cloned();
+    assert_eq!(conta(&b, "5").unwrap()["saldo"], 103_000, "despesa 1.000 + juros e multa 30");
+    assert_eq!(conta(&b, "5").unwrap()["analitica"], false);
+    assert_eq!(conta(&b, "4.1.1").unwrap()["saldo"], 100_000);
+    let (_, b) = req(&app, "GET", &format!("/entidades/{e}/balancete?ate=2026-01-31"), Some(&token), None).await;
+    assert!(conta(&b, "4.1.1").is_none(), "receita de março não entra até janeiro");
+    assert_eq!(conta(&b, "2.1.1").unwrap()["saldo"], 100_000);
+}
+
+#[tokio::test]
+async fn aging_separa_por_faixa_de_atraso() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    titulo_criado(&app, &token, e, json!({ "vencimento": "2026-01-20" })).await;
+    titulo_criado(&app, &token, e, json!({ "vencimento": "2026-03-10", "valor": 20_000 })).await;
+    titulo_criado(&app, &token, e, json!({ "competencia": "2025-10-01", "vencimento": "2025-11-01", "valor": 5_000 })).await;
+    titulo_criado(&app, &token, e, json!({ "tipo": "receber", "conta_resultado": "4.1.1" })).await;
+    let (s, a) = req(&app, "GET", &format!("/entidades/{e}/aging?tipo=pagar&data=2026-03-01"), Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    let totais: Vec<i64> = a["faixas"].as_array().unwrap().iter().map(|f| f["total"].as_i64().unwrap()).collect();
+    assert_eq!(totais, [20_000, 0, 100_000, 0, 5_000]);
+    assert_eq!(a["total"], 125_000);
+    assert_eq!(a["faixas"][2]["itens"][0]["dias"], 40);
+}

@@ -6,6 +6,7 @@ pub mod dinheiro;
 pub mod encargos;
 pub mod eventos;
 pub mod lancamento;
+pub mod parcelas;
 pub mod plano;
 
 pub use dinheiro::Centavos;

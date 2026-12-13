@@ -7,6 +7,8 @@ mod cadastros;
 mod entidades;
 pub mod erro;
 pub mod lancamentos;
+mod relatorios;
+mod titulos;
 
 use std::str::FromStr;
 
@@ -56,5 +58,15 @@ pub fn app(db: SqlitePool) -> Router {
         .route("/entidades/{id}/contas-bancarias", get(c::listar_bancos).post(c::criar_banco))
         .route("/entidades/{id}/contas-bancarias/{item}", patch(c::alterar_banco))
         .route("/entidades/{id}/auditoria", get(auditoria::listar))
+        .route("/entidades/{id}/titulos", get(titulos::listar).post(titulos::criar))
+        .route("/entidades/{id}/titulos/{item}", get(titulos::detalhar).patch(titulos::ajustar))
+        .route("/entidades/{id}/titulos/{item}/cancelamento", post(titulos::cancelar))
+        .route("/entidades/{id}/titulos/{item}/encargos", get(titulos::encargos))
+        .route("/entidades/{id}/titulos/{item}/baixas", post(titulos::baixar))
+        .route("/entidades/{id}/baixas/{item}/estorno", post(titulos::estornar_baixa))
+        .route("/entidades/{id}/lancamentos/{item}", get(relatorios::lancamento))
+        .route("/entidades/{id}/razao", get(relatorios::razao))
+        .route("/entidades/{id}/balancete", get(relatorios::balancete))
+        .route("/entidades/{id}/aging", get(relatorios::aging))
         .with_state(db)
 }

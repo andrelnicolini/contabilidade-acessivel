@@ -61,3 +61,15 @@ pub fn obrigatorio(campo: &str, valor: &str) -> Resultado<String> {
     }
     Ok(valor.to_string())
 }
+
+/// Data no formato AAAA-MM-DD, como o app manda e o banco guarda.
+pub fn data(campo: &str, texto: &str) -> Resultado<time::Date> {
+    time::Date::parse(texto.trim(), time::macros::format_description!("[year]-[month]-[day]"))
+        .map_err(|_| ErroApi::Invalido(format!("data inválida em {campo}: use AAAA-MM-DD")))
+}
+
+/// shortcut: fuso fixo de Brasília (UTC-3), trocar por fuso da entidade se houver usuário em outro fuso.
+pub fn hoje() -> time::Date {
+    let brasilia = time::UtcOffset::from_hms(-3, 0, 0).expect("fuso válido");
+    time::OffsetDateTime::now_utc().to_offset(brasilia).date()
+}

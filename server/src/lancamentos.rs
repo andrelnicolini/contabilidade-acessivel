@@ -1,4 +1,4 @@
-use contabil::{Lado, Lancamento, Plano};
+use contabil::{Centavos, Lado, Lancamento, Partida, Plano};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
@@ -85,4 +85,37 @@ pub async fn gravar_lancamento(
                         "partidas": lancamento.partidas() });
     registrar(conn, Some(entidade_id), Some(usuario_id), "criar", "lancamentos", id, &dados).await?;
     Ok(id)
+}
+
+/// Remonta um lançamento gravado (para estornar), passando de novo por `Lancamento::novo`.
+pub async fn carregar_lancamento(
+    conn: &mut SqliteConnection,
+    plano: &Plano,
+    entidade_id: i64,
+    id: i64,
+) -> Resultado<Lancamento> {
+    let (data, historico): (String, String) =
+        sqlx::query_as("SELECT data, historico FROM lancamentos WHERE entidade_id = ? AND id = ?")
+            .bind(entidade_id)
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(ErroApi::NaoEncontrado)?;
+    let linhas: Vec<(String, String, i64, Option<String>)> = sqlx::query_as(
+        "SELECT p.conta_codigo, p.lado, p.valor, c.nome FROM partidas p
+         LEFT JOIN centros_custo c ON c.id = p.centro_custo_id WHERE p.lancamento_id = ? ORDER BY p.id",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let partidas = linhas
+        .into_iter()
+        .map(|(conta, lado, valor, centro_custo)| Partida {
+            conta,
+            lado: if lado == "D" { Lado::Debito } else { Lado::Credito },
+            valor: Centavos(valor),
+            centro_custo,
+        })
+        .collect();
+    Ok(Lancamento::novo(plano, crate::erro::data("data", &data)?, historico, partidas)?)
 }

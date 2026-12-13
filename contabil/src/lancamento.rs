@@ -94,6 +94,22 @@ impl Lancamento {
         &self.partidas
     }
 
+    /// Lançamento inverso (débito vira crédito e vice-versa), para corrigir sem apagar.
+    pub fn estorno(&self, plano: &Plano, data: Date) -> Result<Lancamento, ErroContabil> {
+        let partidas = self
+            .partidas
+            .iter()
+            .map(|p| Partida {
+                lado: match p.lado {
+                    Lado::Debito => Lado::Credito,
+                    Lado::Credito => Lado::Debito,
+                },
+                ..p.clone()
+            })
+            .collect();
+        Lancamento::novo(plano, data, format!("Estorno: {}", self.historico), partidas)
+    }
+
     /// Soma dos débitos (igual à dos créditos).
     pub fn total(&self) -> Centavos {
         self.partidas.iter().filter(|p| p.lado == Lado::Debito).map(|p| p.valor).sum()
@@ -189,5 +205,21 @@ mod tests {
             Partida::credito("1.1.1", Centavos::reais(1)),
         ]);
         assert_eq!(r, Err(ErroContabil::ContaInexistente("9.9.9".into())));
+    }
+
+    #[test]
+    fn estorno_inverte_lados_e_continua_balanceado() {
+        let l = lancar(vec![
+            Partida::debito("5.1.1", Centavos::reais(100)).com_centro("Geral"),
+            Partida::credito("2.1.1", Centavos::reais(100)),
+        ])
+        .unwrap();
+        let e = l.estorno(&plano(), date!(2026 - 02 - 01)).unwrap();
+        assert_eq!(e.historico(), "Estorno: Teste");
+        assert_eq!(e.data(), date!(2026 - 02 - 01));
+        assert_eq!(e.partidas()[0].lado, Lado::Credito);
+        assert_eq!(e.partidas()[0].centro_custo.as_deref(), Some("Geral"));
+        assert_eq!(e.partidas()[1].lado, Lado::Debito);
+        assert_eq!(e.total(), l.total());
     }
 }
