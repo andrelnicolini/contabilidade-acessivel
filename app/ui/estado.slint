@@ -1,0 +1,80 @@
+// Tudo o que as telas mostram e pedem passa por aqui; o Rust (src/lib.rs) preenche e responde.
+
+export struct Entidade { id: int, nome: string, tipo: string }
+export struct Titulo { id: int, descricao: string, detalhe: string, saldo: string, situacao: string, situacao-texto: string }
+export struct Linha { rotulo: string, valor: string }
+export struct BaixaFeita { id: int, texto: string, estornada: bool, lancamento: int }
+export struct Gerado { id: int, texto: string }
+export struct Razonete { conta: string, debitos: [string], creditos: [string] }
+export struct NovaConta {
+    descricao: string, valor: string, competencia: string, vencimento: string,
+    forma: int, // 0 uma vez, 1 parcelada, 2 todo mês
+    quantidade: string,
+}
+
+export global Estado {
+    // navegação: carregando, login, entidades, lista, detalhe, novo, baixa, razonete, mais
+    in-out property <string> tela: "carregando";
+    in-out property <string> aba: "pagar";
+    in-out property <string> erro;
+    in-out property <bool> ocupado;
+    in-out property <string> hoje;
+    in-out property <string> entidade-nome;
+    callback voltar();
+    callback abrir-aba(string);
+
+    // login e entidade
+    callback entrar(string, string);
+    callback criar-usuario(string, string, string); // login, nome, senha
+    callback sair();
+    in-out property <[Entidade]> entidades;
+    callback escolher-entidade(Entidade);
+    callback criar-entidade(string, bool); // nome, é empresa
+    callback trocar-entidade();
+
+    // listas e detalhe
+    in-out property <[Titulo]> titulos;
+    in-out property <bool> todos;
+    callback recarregar();
+    callback abrir-titulo(int);
+    in-out property <Titulo> titulo;
+    in-out property <[Linha]> titulo-dados;
+    in-out property <[BaixaFeita]> titulo-baixas;
+    in-out property <[Gerado]> titulo-gerados;
+    in-out property <bool> pode-baixar;
+    in-out property <bool> pode-cancelar;
+    callback cancelar-titulo();
+    callback estornar-baixa(int);
+    callback ver-lancamento(int);
+
+    // nova conta (os índices das listas ficam aqui para o cadastro rápido poder escolher o item novo)
+    callback nova-conta();
+    in-out property <[string]> contatos;
+    in-out property <int> contato-i;
+    in-out property <[string]> categorias;
+    in-out property <int> categoria-i;
+    in-out property <[string]> centros;
+    in-out property <int> centro-i;
+    callback novo-contato(string);
+    callback salvar-conta(NovaConta);
+
+    // baixa
+    callback abrir-baixa();
+    in-out property <string> baixa-saldo;
+    in-out property <string> baixa-data;
+    in-out property <string> baixa-valor;
+    in-out property <string> baixa-encargos;
+    in-out property <string> baixa-desconto;
+    in-out property <string> baixa-atraso;
+    in-out property <[string]> contas-pagamento;
+    in-out property <int> conta-pagamento-i;
+    callback data-baixa-mudou(string);
+    callback novo-banco(string);
+    pure callback total-baixa(string, string, string) -> string;
+    callback confirmar-baixa();
+
+    // razonete
+    in-out property <string> lancamento-titulo;
+    in-out property <string> lancamento-total;
+    in-out property <[Razonete]> razonetes;
+}

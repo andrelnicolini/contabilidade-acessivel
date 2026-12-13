@@ -1,0 +1,102 @@
+import { Button, LineEdit, CheckBox, ScrollView, Palette } from "std-widgets.slint";
+import { Estado } from "estado.slint";
+import { Campo, TextoGrande, LinhaTocavel } from "comum.slint";
+
+// Coluna estreita e centralizada, para telas simples ficarem boas no PC e no celular.
+component Coluna inherits HorizontalLayout {
+    alignment: center;
+    padding: 16px;
+    VerticalLayout {
+        max-width: 400px;
+        horizontal-stretch: 1;
+        alignment: start;
+        spacing: 12px;
+        @children
+    }
+}
+
+export component TelaLogin inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    property <bool> primeiro;
+    property <string> login;
+    property <string> nome;
+    property <string> senha;
+    Coluna {
+        TextoGrande { text: root.primeiro ? "Primeiro acesso" : "Entrar"; }
+        Campo {
+            rotulo: "Login";
+            LineEdit { text <=> root.login; }
+        }
+        if root.primeiro: Campo {
+            rotulo: "Seu nome";
+            LineEdit { text <=> root.nome; }
+        }
+        Campo {
+            rotulo: root.primeiro ? "Senha (pelo menos 8 letras ou números)" : "Senha";
+            LineEdit {
+                text <=> root.senha;
+                input-type: password;
+                accepted => {
+                    if !root.primeiro { Estado.entrar(root.login, root.senha); }
+                }
+            }
+        }
+        Button {
+            text: root.primeiro ? "Criar e entrar" : "Entrar";
+            primary: true;
+            enabled: !Estado.ocupado;
+            clicked => {
+                if root.primeiro {
+                    Estado.criar-usuario(root.login, root.nome, root.senha);
+                } else {
+                    Estado.entrar(root.login, root.senha);
+                }
+            }
+        }
+        Button {
+            text: root.primeiro ? "Já tenho usuário" : "Primeiro acesso? Criar usuário";
+            clicked => { root.primeiro = !root.primeiro; }
+        }
+    }
+}
+
+export component TelaEntidades inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    property <string> nome;
+    property <bool> empresa;
+    Coluna {
+        TextoGrande { text: "De quem são as contas?"; }
+        if Estado.entidades.length == 0: Text {
+            text: "Crie a primeira: sua casa, você mesmo ou sua empresa.";
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
+        VerticalLayout {
+            for e in Estado.entidades: LinhaTocavel {
+                tocado => { Estado.escolher-entidade(e); }
+                Text { text: e.nome; font-size: 16px; color: Palette.foreground; horizontal-stretch: 1; }
+                Text { text: e.tipo == "empresa" ? "Empresa" : "Pessoa física"; color: Palette.foreground; }
+            }
+        }
+        TextoGrande { text: "Nova"; font-size: 16px; }
+        Campo {
+            rotulo: "Nome (ex.: Casa, Padaria do João)";
+            LineEdit { text <=> root.nome; }
+        }
+        CheckBox { text: "É uma empresa"; checked <=> root.empresa; }
+        Button {
+            text: "Criar";
+            enabled: !Estado.ocupado;
+            clicked => { Estado.criar-entidade(root.nome, root.empresa); }
+        }
+    }
+}
+
+export component TelaMais inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    Coluna {
+        TextoGrande { text: Estado.entidade-nome; }
+        Button { text: "Trocar de entidade"; clicked => { Estado.trocar-entidade(); } }
+        Button { text: "Sair"; clicked => { Estado.sair(); } }
+    }
+}

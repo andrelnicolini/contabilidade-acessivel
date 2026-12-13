@@ -1,0 +1,134 @@
+import { Button, CheckBox, ScrollView, ListView, Palette } from "std-widgets.slint";
+import { Estado } from "estado.slint";
+import { Campo, TextoGrande, Cabecalho, Selo, Separador, LinhaTocavel } from "comum.slint";
+
+export component TelaLista inherits VerticalLayout {
+    property <bool> pagar: Estado.aba == "pagar";
+    padding: 12px;
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            TextoGrande { text: root.pagar ? "A pagar" : "A receber"; }
+            Text { text: Estado.entidade-nome; color: Palette.foreground; }
+        }
+        Button {
+            text: "+ Nova";
+            primary: true;
+            clicked => { Estado.nova-conta(); }
+        }
+    }
+    CheckBox {
+        text: "Mostrar também as pagas e canceladas";
+        checked <=> Estado.todos;
+        toggled => { Estado.recarregar(); }
+    }
+    if Estado.titulos.length == 0 && !Estado.ocupado: Text {
+        text: root.pagar ? "Nenhuma conta a pagar em aberto." : "Nenhuma conta a receber em aberto.";
+        color: Palette.foreground;
+        wrap: word-wrap;
+    }
+    ListView {
+        vertical-stretch: 1;
+        for t in Estado.titulos: LinhaTocavel {
+            tocado => { Estado.abrir-titulo(t.id); }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: t.descricao; font-size: 15px; font-weight: 600; overflow: elide; color: Palette.foreground; }
+                Text { text: t.detalhe; font-size: 12px; overflow: elide; color: Palette.foreground; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Text { text: t.saldo; horizontal-alignment: right; color: Palette.foreground; }
+                HorizontalLayout {
+                    alignment: end;
+                    Selo { situacao: t.situacao; texto: t.situacao-texto; }
+                }
+            }
+        }
+    }
+}
+
+export component TelaDetalhe inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    property <bool> confirmando-cancelamento;
+    property <int> confirmando-estorno: -1;
+    property <bool> pagar: Estado.aba == "pagar";
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+        Cabecalho { titulo: Estado.titulo.descricao; }
+        HorizontalLayout {
+            alignment: start;
+            Selo { situacao: Estado.titulo.situacao; texto: Estado.titulo.situacao-texto; }
+        }
+        for l in Estado.titulo-dados: HorizontalLayout {
+            spacing: 8px;
+            Text { text: l.rotulo; color: Palette.foreground; horizontal-stretch: 1; }
+            Text { text: l.valor; color: Palette.foreground; horizontal-alignment: right; wrap: word-wrap; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            if Estado.pode-baixar: Button {
+                text: root.pagar ? "Pagar" : "Receber";
+                primary: true;
+                clicked => { Estado.abrir-baixa(); }
+            }
+            if Estado.pode-cancelar && !root.confirmando-cancelamento: Button {
+                text: "Cancelar conta";
+                clicked => { root.confirmando-cancelamento = true; }
+            }
+        }
+        if root.confirmando-cancelamento: VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "Cancelar desfaz o registro desta conta na contabilidade (com um lançamento inverso). Continuar?";
+                wrap: word-wrap;
+                color: Palette.foreground;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Button {
+                    text: "Sim, cancelar";
+                    enabled: !Estado.ocupado;
+                    clicked => { root.confirmando-cancelamento = false; Estado.cancelar-titulo(); }
+                }
+                Button { text: "Não"; clicked => { root.confirmando-cancelamento = false; } }
+            }
+        }
+
+        if Estado.titulo-baixas.length > 0: TextoGrande { text: root.pagar ? "Pagamentos" : "Recebimentos"; font-size: 16px; }
+        for b in Estado.titulo-baixas: VerticalLayout {
+            spacing: 4px;
+            Text { text: b.texto; wrap: word-wrap; color: Palette.foreground; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                if !b.estornada && root.confirmando-estorno != b.id: Button {
+                    text: "Desfazer (estornar)";
+                    clicked => { root.confirmando-estorno = b.id; }
+                }
+                if root.confirmando-estorno == b.id: Button {
+                    text: "Sim, estornar";
+                    enabled: !Estado.ocupado;
+                    clicked => { root.confirmando-estorno = -1; Estado.estornar-baixa(b.id); }
+                }
+                if root.confirmando-estorno == b.id: Button { text: "Não"; clicked => { root.confirmando-estorno = -1; } }
+            }
+            Separador { }
+        }
+
+        TextoGrande { text: "O que isso gerou na contabilidade"; font-size: 16px; }
+        for g in Estado.titulo-gerados: LinhaTocavel {
+            tocado => { Estado.ver-lancamento(g.id); }
+            Text { text: g.texto; wrap: word-wrap; color: Palette.foreground; horizontal-stretch: 1; }
+            Text { text: "Ver ›"; color: Palette.accent-background; }
+        }
+    }
+}

@@ -18,6 +18,23 @@ impl Centavos {
     pub fn positivo(self) -> bool {
         self.0 > 0
     }
+
+    /// Valor digitado no jeito brasileiro: `1.234,56`, `1234,5`, `R$ 12`.
+    /// Ponto só como separador de milhar; negativo e mais de 2 casas são recusados.
+    pub fn de_texto(texto: &str) -> Option<Centavos> {
+        let limpo: String = texto.trim().trim_start_matches("R$").chars().filter(|c| !c.is_whitespace()).collect();
+        let (inteiro, fracao) = limpo.split_once(',').unwrap_or((&limpo, ""));
+        let digitos = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        let grupos: Vec<&str> = inteiro.split('.').collect();
+        let milhar_ok = grupos.len() == 1
+            || (grupos[0].len() <= 3 && grupos[1..].iter().all(|g| g.len() == 3));
+        if !grupos.iter().all(|g| digitos(g)) || !milhar_ok || fracao.len() > 2 || (!fracao.is_empty() && !digitos(fracao)) || limpo.ends_with(',') {
+            return None;
+        }
+        let reais: i64 = grupos.concat().parse().ok()?;
+        let centavos: i64 = format!("{fracao:0<2}").parse().ok()?;
+        reais.checked_mul(100)?.checked_add(centavos).map(Centavos)
+    }
 }
 
 impl Add for Centavos {
@@ -86,6 +103,21 @@ mod tests {
         assert_eq!(Centavos(-5).to_string(), "-R$ 0,05");
         assert_eq!(Centavos::reais(1_000_000).to_string(), "R$ 1.000.000,00");
         assert_eq!(Centavos(-123_456_789).to_string(), "-R$ 1.234.567,89");
+    }
+
+    #[test]
+    fn de_texto_aceita_formatos_brasileiros() {
+        for (texto, esperado) in [("1.234,56", 123_456), ("1234,5", 123_450), ("R$ 12", 1_200), (" 7 ", 700),
+            ("0,07", 7), ("1.000.000", 100_000_000), ("R$ 1.030,00", 103_000)] {
+            assert_eq!(Centavos::de_texto(texto), Some(Centavos(esperado)), "{texto}");
+        }
+    }
+
+    #[test]
+    fn de_texto_recusa_lixo() {
+        for texto in ["", "abc", "1,234", "-5", "1.2.3,4,5", "1234.56", "12,", ",5", "1.23", "99999999999999999999"] {
+            assert_eq!(Centavos::de_texto(texto), None, "{texto}");
+        }
     }
 
     #[test]

@@ -1,0 +1,104 @@
+import { Palette } from "std-widgets.slint";
+import { Estado } from "estado.slint";
+import { TelaLogin, TelaEntidades, TelaMais } from "inicio.slint";
+import { TelaLista, TelaDetalhe } from "titulos.slint";
+import { TelaNovaConta, TelaBaixa } from "formularios.slint";
+import { TelaRazonete } from "razonete.slint";
+
+export { Estado }
+
+component Aba inherits Rectangle {
+    in property <string> texto;
+    in property <string> chave;
+    property <bool> ativa: Estado.aba == root.chave;
+    min-height: 44px;
+    background: ativa ? Palette.accent-background : area.has-hover ? Palette.alternate-background : transparent;
+    border-radius: 6px;
+    area := TouchArea { clicked => { Estado.abrir-aba(root.chave); } }
+    Text {
+        text: root.texto;
+        color: root.ativa ? Palette.accent-foreground : Palette.foreground;
+        font-weight: root.ativa ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Principal inherits Window {
+    title: "Contabilidade acessível";
+    preferred-width: 900px;
+    preferred-height: 640px;
+    min-width: 320px;
+    min-height: 480px;
+    background: Palette.background;
+    // menos de 600 px (celular): abas embaixo; mais largo: menu na lateral
+    property <bool> largo: root.width >= 600px;
+    property <bool> com-menu: Estado.tela != "carregando" && Estado.tela != "login" && Estado.tela != "entidades";
+
+    // posição fixa: o tamanho da janela não passa a depender do menu que a largura escolhe
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        // barra de status e de navegação do Android
+        padding-top: root.safe-area-insets.top;
+        // com o teclado do celular aberto, a área útil acaba onde ele começa (os formulários rolam até o campo)
+        padding-bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
+        padding-left: root.safe-area-insets.left;
+        padding-right: root.safe-area-insets.right;
+
+        if Estado.erro != "": Rectangle {
+            background: #b71c1c;
+            TouchArea { clicked => { Estado.erro = ""; } }
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 8px;
+                Text { text: Estado.erro; color: white; wrap: word-wrap; horizontal-stretch: 1; }
+                Text { text: "×"; color: white; font-size: 18px; }
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            if root.largo && root.com-menu: Rectangle {
+                width: 180px;
+                background: Palette.alternate-background;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    alignment: start;
+                    Aba { texto: "A pagar"; chave: "pagar"; }
+                    Aba { texto: "A receber"; chave: "receber"; }
+                    Aba { texto: "Mais"; chave: "mais"; }
+                }
+            }
+            // layout (não Rectangle) para a tela da vez ocupar a largura toda
+            VerticalLayout {
+                horizontal-stretch: 1;
+                if Estado.tela == "carregando": Text {
+                    text: "Carregando…";
+                    color: Palette.foreground;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if Estado.tela == "login": TelaLogin { }
+                if Estado.tela == "entidades": TelaEntidades { }
+                if Estado.tela == "lista": TelaLista { }
+                if Estado.tela == "detalhe": TelaDetalhe { }
+                if Estado.tela == "novo": TelaNovaConta { }
+                if Estado.tela == "baixa": TelaBaixa { }
+                if Estado.tela == "razonete": TelaRazonete { }
+                if Estado.tela == "mais": TelaMais { }
+            }
+        }
+
+        if !root.largo && root.com-menu && root.virtual-keyboard-size.height == 0: HorizontalLayout {
+            padding: 4px;
+            spacing: 4px;
+            Aba { texto: "A pagar"; chave: "pagar"; }
+            Aba { texto: "A receber"; chave: "receber"; }
+            Aba { texto: "Mais"; chave: "mais"; }
+        }
+    }
+}

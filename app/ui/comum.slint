@@ -1,0 +1,65 @@
+import { Button, Palette } from "std-widgets.slint";
+import { Estado } from "estado.slint";
+
+export component Campo inherits VerticalLayout {
+    in property <string> rotulo;
+    spacing: 4px;
+    Text { text: root.rotulo; font-size: 13px; color: Palette.foreground; }
+    @children
+}
+
+export component TextoGrande inherits Text {
+    font-size: 20px;
+    font-weight: 600;
+    wrap: word-wrap;
+    color: Palette.foreground;
+}
+
+export component Cabecalho inherits HorizontalLayout {
+    in property <string> titulo;
+    spacing: 8px;
+    Button {
+        text: "← Voltar";
+        clicked => { Estado.voltar(); }
+    }
+    TextoGrande { text: root.titulo; vertical-alignment: center; horizontal-stretch: 1; }
+}
+
+// Cores com texto branco: legíveis no tema claro e no escuro.
+export component Selo inherits Rectangle {
+    in property <string> situacao;
+    in property <string> texto;
+    border-radius: 4px;
+    background: situacao == "vencido" ? #c62828
+        : situacao == "pago" ? #2e7d32
+        : situacao == "parcial" ? #e65100
+        : situacao == "cancelado" ? #616161
+        : #1565c0;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 2px;
+        padding-bottom: 2px;
+        Text { text: root.texto; color: white; font-size: 12px; }
+    }
+}
+
+export component Separador inherits Rectangle {
+    height: 1px;
+    background: Palette.border;
+}
+
+// Linha tocável de lista (título, entidade, lançamento gerado).
+export component LinhaTocavel inherits Rectangle {
+    callback tocado();
+    background: area.has-hover ? Palette.alternate-background : transparent;
+    area := TouchArea { clicked => { root.tocado(); } }
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 8px;
+            @children
+        }
+        Separador { }
+    }
+}

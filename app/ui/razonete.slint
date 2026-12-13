@@ -1,0 +1,52 @@
+import { ScrollView, Palette } from "std-widgets.slint";
+import { Estado, Razonete } from "estado.slint";
+import { Cabecalho } from "comum.slint";
+
+// Uma conta em "T": nome em cima, débitos à esquerda, créditos à direita.
+component ContaT inherits VerticalLayout {
+    in property <Razonete> r;
+    spacing: 2px;
+    Text { text: root.r.conta; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; color: Palette.foreground; }
+    Rectangle { height: 2px; background: Palette.foreground; }
+    HorizontalLayout {
+        min-height: 28px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            width: 50%;
+            alignment: start;
+            padding-right: 8px;
+            padding-top: 4px;
+            for d in root.r.debitos: Text { text: d; horizontal-alignment: right; color: Palette.foreground; }
+        }
+        Rectangle { width: 2px; background: Palette.foreground; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            padding-left: 8px;
+            padding-top: 4px;
+            for c in root.r.creditos: Text { text: c; color: Palette.foreground; }
+        }
+    }
+}
+
+export component TelaRazonete inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 14px;
+        alignment: start;
+        Cabecalho { titulo: "O que isso gerou"; }
+        Text { text: Estado.lancamento-titulo; wrap: word-wrap; font-size: 15px; color: Palette.foreground; }
+        HorizontalLayout {
+            Text { text: "Débito"; font-size: 12px; horizontal-alignment: center; horizontal-stretch: 1; color: Palette.foreground; }
+            Text { text: "Crédito"; font-size: 12px; horizontal-alignment: center; horizontal-stretch: 1; color: Palette.foreground; }
+        }
+        for r in Estado.razonetes: ContaT { r: r; }
+        Text { text: Estado.lancamento-total; font-weight: 600; wrap: word-wrap; color: Palette.foreground; }
+        Text {
+            text: "Débito mostra para onde o dinheiro foi; crédito, de onde ele veio. Os dois lados sempre somam igual.";
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
+    }
+}

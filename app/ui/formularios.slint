@@ -1,0 +1,160 @@
+import { Button, LineEdit, ComboBox, ScrollView, Palette } from "std-widgets.slint";
+import { Estado } from "estado.slint";
+import { Campo, Cabecalho } from "comum.slint";
+
+// Lista com botão "+" que abre um campo para cadastrar um item novo sem sair do formulário.
+component ListaComNovo inherits VerticalLayout {
+    in property <string> rotulo;
+    in property <string> rotulo-novo;
+    in property <[string]> modelo;
+    in-out property <int> indice;
+    callback criar(string);
+    property <bool> abrindo;
+    property <string> nome;
+    spacing: 4px;
+    Text { text: root.rotulo; font-size: 13px; color: Palette.foreground; }
+    HorizontalLayout {
+        spacing: 6px;
+        ComboBox {
+            model: root.modelo;
+            current-index <=> root.indice;
+            horizontal-stretch: 1;
+        }
+        Button { text: root.abrindo ? "×" : "+"; clicked => { root.abrindo = !root.abrindo; } }
+    }
+    if root.abrindo: HorizontalLayout {
+        spacing: 6px;
+        LineEdit { text <=> root.nome; placeholder-text: root.rotulo-novo; horizontal-stretch: 1; }
+        Button {
+            text: "Adicionar";
+            enabled: !Estado.ocupado;
+            clicked => { root.criar(root.nome); root.nome = ""; root.abrindo = false; }
+        }
+    }
+}
+
+export component TelaNovaConta inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    property <bool> pagar: Estado.aba == "pagar";
+    property <string> descricao;
+    property <string> valor;
+    property <string> competencia: Estado.hoje;
+    property <string> vencimento: Estado.hoje;
+    property <int> forma;
+    property <string> quantidade: "2";
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+        Cabecalho { titulo: root.pagar ? "Nova conta a pagar" : "Nova conta a receber"; }
+        Campo {
+            rotulo: "Descrição (ex.: Luz, Aluguel)";
+            LineEdit { text <=> root.descricao; }
+        }
+        Campo {
+            rotulo: "Valor total (R$)";
+            LineEdit { text <=> root.valor; placeholder-text: "0,00"; }
+        }
+        ListaComNovo {
+            rotulo: root.pagar ? "Fornecedor (opcional)" : "Cliente (opcional)";
+            rotulo-novo: "Nome";
+            modelo: Estado.contatos;
+            indice <=> Estado.contato-i;
+            criar(nome) => { Estado.novo-contato(nome); }
+        }
+        Campo {
+            rotulo: "Categoria";
+            ComboBox { model: Estado.categorias; current-index <=> Estado.categoria-i; }
+        }
+        Campo {
+            rotulo: "Centro de custo";
+            ComboBox { model: Estado.centros; current-index <=> Estado.centro-i; }
+        }
+        Campo {
+            rotulo: root.pagar ? "Data da compra ou do serviço (dd/mm/aaaa)" : "Data da venda ou do serviço (dd/mm/aaaa)";
+            LineEdit { text <=> root.competencia; }
+        }
+        Campo {
+            rotulo: root.forma == 0 ? "Vencimento (dd/mm/aaaa)" : "Primeiro vencimento (dd/mm/aaaa)";
+            LineEdit { text <=> root.vencimento; }
+        }
+        Campo {
+            rotulo: "Forma";
+            ComboBox {
+                model: ["Uma vez só", "Parcelada", "Todo mês"];
+                current-index <=> root.forma;
+                selected => { root.quantidade = root.forma == 2 ? "12" : "2"; }
+            }
+        }
+        if root.forma != 0: Campo {
+            rotulo: root.forma == 1 ? "Número de parcelas" : "Por quantos meses";
+            LineEdit { text <=> root.quantidade; }
+        }
+        Button {
+            text: "Salvar";
+            primary: true;
+            enabled: !Estado.ocupado;
+            clicked => {
+                Estado.salvar-conta({
+                    descricao: root.descricao, valor: root.valor, competencia: root.competencia,
+                    vencimento: root.vencimento, forma: root.forma, quantidade: root.quantidade,
+                });
+            }
+        }
+    }
+}
+
+export component TelaBaixa inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    property <bool> pagar: Estado.aba == "pagar";
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+        Cabecalho { titulo: (root.pagar ? "Pagar: " : "Receber: ") + Estado.titulo.descricao; }
+        HorizontalLayout {
+            Text { text: "Saldo"; color: Palette.foreground; horizontal-stretch: 1; }
+            Text { text: Estado.baixa-saldo; color: Palette.foreground; }
+        }
+        Campo {
+            rotulo: "Data (dd/mm/aaaa)";
+            LineEdit {
+                text <=> Estado.baixa-data;
+                edited(t) => { Estado.data-baixa-mudou(t); }
+            }
+        }
+        ListaComNovo {
+            rotulo: root.pagar ? "Pagar com" : "Receber em";
+            rotulo-novo: "Nome da conta (ex.: Nubank)";
+            modelo: Estado.contas-pagamento;
+            indice <=> Estado.conta-pagamento-i;
+            criar(nome) => { Estado.novo-banco(nome); }
+        }
+        Campo {
+            rotulo: "Valor (R$)";
+            LineEdit { text <=> Estado.baixa-valor; }
+        }
+        Campo {
+            rotulo: Estado.baixa-atraso == "" ? "Juros e multa (R$)" : "Juros e multa (R$), sugeridos: " + Estado.baixa-atraso;
+            LineEdit { text <=> Estado.baixa-encargos; placeholder-text: "0,00"; }
+        }
+        Campo {
+            rotulo: "Desconto (R$)";
+            LineEdit { text <=> Estado.baixa-desconto; placeholder-text: "0,00"; }
+        }
+        HorizontalLayout {
+            Text { text: root.pagar ? "Total pago" : "Total recebido"; font-weight: 600; color: Palette.foreground; horizontal-stretch: 1; }
+            Text {
+                text: Estado.total-baixa(Estado.baixa-valor, Estado.baixa-encargos, Estado.baixa-desconto);
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+        }
+        Button {
+            text: "Confirmar";
+            primary: true;
+            enabled: !Estado.ocupado;
+            clicked => { Estado.confirmar-baixa(); }
+        }
+    }
+}
