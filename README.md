@@ -1,31 +1,66 @@
-# Contas a pagar (versão para notebook)
+# Contabilidade acessível
 
-Programa de desktop para Windows ou macOS. Os dados ficam guardados no próprio computador, separados do navegador e do celular.
+Controle de contas a pagar e a receber com **contabilidade de verdade por baixo** (partidas dobradas, razonetes, balancete, centros de custo) e uma interface feita para quem **não** é da área: telas enxutas e explicação em cada termo contábil.
 
-## Antes de começar
+Um único código em **Rust** roda no **Windows**, no **Android** e no **navegador**, e todos usam o mesmo banco de dados num servidor próprio.
 
-Instale o **Node.js** (versão LTS) em https://nodejs.org. Ele é necessário só para gerar o instalador.
+> 🚧 **Em construção.** A Fase 1 (teste técnico) está concluída; as regras contábeis vêm a seguir. Veja o [roteiro](#roteiro).
 
-## Passo a passo
+## Por que existe
 
-1. Abra o terminal (Prompt de Comando ou PowerShell no Windows; Terminal no Mac) dentro desta pasta.
-2. Instale as dependências:
-   ```
-   npm install
-   ```
-3. Para testar antes de instalar:
-   ```
-   npm start
-   ```
-4. Para gerar o instalador:
-   ```
-   npm run dist
-   ```
-   O arquivo aparece na pasta `dist/`. No Windows será um instalador `.exe`; no Mac, um `.dmg`. Você pode gerar só o do sistema que está usando.
+Apps de finanças pessoais escondem a contabilidade; sistemas para empresas a mostram de um jeito denso demais para iniciantes. Este projeto busca o meio-termo: registrar uma informação **uma vez só**, de qualquer dispositivo, e enxergar o efeito contábil dela explicado em linguagem simples.
 
-## Observações
+O domínio (contabilidade, inventários e controles internos) é a especialidade do autor. O código foi escrito com assistência de IA (Claude), a partir de requisitos e regras definidos pelo autor.
 
-- No Mac, o aplicativo não tem assinatura da Apple, então na primeira abertura é preciso ir em **Ajustes do Sistema > Privacidade e Segurança** e clicar em **Abrir mesmo assim**.
-- No Windows, o SmartScreen pode alertar sobre um app desconhecido. Clique em **Mais informações > Executar mesmo assim**.
-- Os dados desta versão não passam para o celular nem para o link do Claude. Para trocar de versão, anote as contas manualmente.
-- O app usa a fonte Oxygen e as bibliotecas de gráficos e fontes online, então precisa de internet na primeira abertura.
+## Arquitetura
+
+```
+app/      Interface em Slint (Rust) → desktop, APK Android e WASM
+server/   API em Axum (Rust) → hoje: GET /health e a versão web
+```
+
+Próximos crates: `core` (regras contábeis, dinheiro em centavos, lançamento só existe balanceado) e PostgreSQL no `server`. Decisões e motivos estão no [PRD](.claude/PRPs/prds/contas-a-pagar-rust.prd.md).
+
+## Como rodar
+
+Pré-requisitos: [Rust](https://rustup.rs) (no Windows, com o Visual Studio Build Tools C++).
+
+```powershell
+# 1. Servidor (deixe rodando; use a raiz do projeto)
+cargo run -p server
+
+# 2. Desktop, em outro terminal
+cargo run -p app
+
+# 3. Navegador
+rustup target add wasm32-unknown-unknown
+cargo install wasm-pack
+wasm-pack build app --release --target web --out-dir web/pkg
+# abra http://127.0.0.1:3000
+```
+
+**Android** (precisa de Android SDK, NDK r30+, um JDK com `JAVA_HOME` definido e `cargo install cargo-apk`):
+
+```powershell
+rustup target add aarch64-linux-android
+$env:API_URL = "http://<IP-DO-PC>:3000"   # o celular precisa alcançar o PC
+cargo apk run -p app --target aarch64-linux-android --lib
+```
+
+O passo a passo completo, com os problemas encontrados e como foram resolvidos, está no [plano da Fase 1](.claude/PRPs/plans/fase-1-teste-tecnico.plan.md).
+
+## Roteiro
+
+| # | Fase | Status |
+|---|------|--------|
+| 1 | Teste técnico: Slint + Axum nas 3 plataformas | ✅ concluída |
+| 2 | Núcleo contábil: dinheiro, plano de contas, partidas dobradas, juros/desconto | ⏳ |
+| 3 | Servidor e banco: PostgreSQL, login, cadastros, trilha de auditoria | ⏳ |
+| 4 | Contas a pagar/receber + razonetes, razão, balancete, aging | ⏳ |
+| 5 | DRE, fluxo de caixa, painel inicial (BI) e ajuda contextual | ⏳ |
+| 6 | Conciliação bancária (OFX/CSV) e importação do app antigo | ⏳ |
+| 7 | Instalador, APK e versão web para demonstração | ⏳ |
+
+## App antigo (Electron)
+
+A versão anterior, um app Electron com HTML único, continua na raiz (`index.html`, `main.js`, `package.json`) até a migração terminar. Para rodá-la: `npm install` e depois `npm start`.

@@ -141,7 +141,7 @@ Login → tela inicial (a pagar esta semana, saldo, resultado do mês) → "Nova
 | # | Phase | Description | Status | Parallel | Depends | PRP Plan |
 |---|-------|-------------|--------|----------|---------|----------|
 | 1 | Teste técnico | Workspace + Slint "olá" em desktop, Android e WASM chamando um endpoint Axum | complete | - | - | [fase-1-teste-tecnico.plan.md](../plans/fase-1-teste-tecnico.plan.md) |
-| 2 | Núcleo contábil (`core`) | Dinheiro, plano de contas padrão, lançamento balanceado, regras de baixa, juros e desconto, com testes | pending | with 3 | 1 | - |
+| 2 | Núcleo contábil (`contabil`) | Dinheiro, plano de contas padrão, lançamento balanceado, regras de baixa, juros e desconto, com testes | complete | with 3 | 1 | [fase-2-nucleo-contabil.plan.md](../plans/fase-2-nucleo-contabil.plan.md) |
 | 3 | Servidor e banco | Schema Postgres, migrações, login, CRUD de cadastros, auditoria | pending | with 2 | 1 | - |
 | 4 | Pagar/receber + contabilidade visível | Contas a pagar e a receber, baixas, razonetes, razão, balancete, aging | pending | - | 2, 3 | - |
 | 5 | Relatórios + BI + ajuda | DRE, fluxo de caixa realizado, tela inicial com indicadores, "?" e glossário | pending | with 6 | 4 | - |
@@ -206,6 +206,10 @@ As Fases 2 e 3 só dependem da estrutura da Fase 1 e não tocam os mesmos arquiv
 | Dinheiro | Centavos `i64` | `f64` (atual) | Evita erro de arredondamento |
 | Autoria do código | Claude escreve; declarado como vibecode | Autor escreve | Foco nos pontos fortes do autor (domínio) |
 | Inventário | v2 | v1 | Dobra o escopo; validar a hipótese antes |
+| Descontos (Fase 2) | Comercial reduz a despesa/receita; financeiro vai para resultado financeiro na baixa | Tudo como "Descontos obtidos" | Separação contábil correta e mais didática |
+| Juros e multa (Fase 2) | Sugeridos (2% + 1% a.m. pro rata), editáveis na baixa | Só o excesso pago | Mantém a ajuda do app atual sem impor o valor |
+| Centro de custo (Fase 2) | Obrigatório em contas de resultado; padrão "Geral" | Opcional | Relatórios por centro sempre fecham |
+| Nome do crate de regras | `contabil` | `core` | `core` colide com o crate base do Rust |
 | Slint segue? (Fase 1) | Sim: desktop, navegador e Android validados | Trocar de UI | O mesmo código rodou nas 3 plataformas contra o mesmo servidor |
 
 ---
