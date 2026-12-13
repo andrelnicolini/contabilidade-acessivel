@@ -1,0 +1,33 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ehttp = "0.8.0"
+slint = { version = "1.19", features = ["backend-android-activity-06"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+wasm-bindgen = "0.2.130"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "contas-a-pagar"
+path = "src/main.rs"
+
+[package.metadata.android]
+package = "dev.contasapagar.teste"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "Contas a pagar"
+uses_cleartext_traffic = true
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
