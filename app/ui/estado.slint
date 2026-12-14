@@ -22,12 +22,15 @@ export struct ItemCadastro {
     grupo: bool, // aceita "+ categoria"
 }
 export struct Campos { nome: string, documento: string, email: string, telefone: string, pix: string }
+export struct Indicador { titulo: string, valor: string, detalhe: string, alerta: bool, acao: string }
+export struct ValorNomeado { nome: string, valor: string }
+export struct Termo { nome: string, texto: string }
 
 export global Estado {
-    // navegação: carregando, login, entidades, lista, detalhe, novo, baixa, razonete, mais,
-    // contabilidade, balancete, razao, vencidos, cadastros, cadastro, editar-titulo
+    // navegação: carregando, login, entidades, inicio, lista, detalhe, novo, baixa, razonete, mais,
+    // contabilidade, dre, fluxo, balancete, razao, vencidos, cadastros, cadastro, editar-titulo, glossario
     in-out property <string> tela: "carregando";
-    in-out property <string> aba: "pagar";
+    in-out property <string> aba: "inicio";
     in-out property <string> erro;
     in-out property <bool> ocupado;
     in-out property <string> hoje;
@@ -140,4 +143,37 @@ export global Estado {
     in-out property <Campos> cad-campos;
     callback salvar-cadastro(Campos);
     callback alternar-ativo();
+
+    // início
+    in-out property <[Indicador]> indicadores;
+    callback abrir-indicador(string); // saldo, pagar, resultado, receber
+
+    // DRE do mês
+    callback abrir-dre();
+    callback mudar-mes-dre(int); // -1 mês anterior, +1 próximo
+    callback abrir-razao-dre(string); // código da conta, no mês do DRE
+    in-out property <string> dre-mes-nome;
+    in-out property <[ContaBalancete]> dre-contas;
+    in-out property <string> dre-receitas;
+    in-out property <string> dre-despesas;
+    in-out property <string> dre-resultado; // sem sinal; dre-sobrou diz o sentido
+    in-out property <bool> dre-sobrou: true;
+
+    // fluxo de caixa realizado
+    callback abrir-fluxo();
+    callback mudar-mes-fluxo(int);
+    in-out property <string> fluxo-mes-nome;
+    in-out property <string> fluxo-inicial;
+    in-out property <string> fluxo-final;
+    in-out property <[ValorNomeado]> fluxo-entradas;
+    in-out property <[ValorNomeado]> fluxo-saidas;
+    in-out property <string> fluxo-total-entradas;
+    in-out property <string> fluxo-total-saidas;
+
+    // ajuda "?" e glossário
+    in-out property <bool> ajuda-aberta;
+    in-out property <string> ajuda-texto;
+    callback abrir-ajuda();
+    in-out property <[Termo]> glossario;
+    callback abrir-glossario();
 }

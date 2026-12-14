@@ -108,7 +108,34 @@ export component TelaMais inherits ScrollView {
                 Text { text: "›"; font-size: 18px; color: Palette.foreground; }
             }
         }
+        LinhaTocavel {
+            tocado => { Estado.abrir-glossario(); }
+            Text { text: "Glossário"; font-size: 16px; color: Palette.foreground; horizontal-stretch: 1; }
+            Text { text: "›"; font-size: 18px; color: Palette.foreground; }
+        }
         Button { text: "Trocar de entidade"; clicked => { Estado.trocar-entidade(); } }
         Button { text: "Sair"; clicked => { Estado.sair(); } }
+    }
+}
+
+// Os quatro números do dia; cada um abre o detalhe.
+export component TelaInicio inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        alignment: start;
+        TextoGrande { text: "Início"; }
+        Text { text: Estado.entidade-nome; color: Palette.foreground; }
+        for i in Estado.indicadores: LinhaTocavel {
+            tocado => { Estado.abrir-indicador(i.acao); }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: i.titulo; font-size: 13px; color: Palette.foreground; wrap: word-wrap; }
+                Text { text: i.valor; font-size: 20px; font-weight: 600; color: i.alerta ? #e53935 : Palette.foreground; }
+                Text { text: i.detalhe; font-size: 12px; wrap: word-wrap; color: i.alerta ? #e53935 : Palette.foreground; }
+            }
+            Text { text: "›"; font-size: 18px; color: Palette.foreground; vertical-alignment: center; }
+        }
     }
 }

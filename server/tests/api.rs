@@ -169,7 +169,7 @@ async fn nao_membro_recebe_404_em_todas_as_rotas() {
     let bia = entrar(&app, "bia").await;
     let (_, lista) = req(&app, "GET", "/entidades", Some(&bia), None).await;
     assert_eq!(lista, json!([]));
-    for rota in ["contas", "centros-custo", "contatos", "contas-bancarias", "auditoria"] {
+    for rota in ["contas", "centros-custo", "contatos", "contas-bancarias", "auditoria", "dre", "fluxo-caixa", "resumo"] {
         let (s, _) = req(&app, "GET", &format!("/entidades/{e}/{rota}"), Some(&bia), None).await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{rota}");
     }
@@ -727,4 +727,58 @@ async fn aging_separa_por_faixa_de_atraso() {
     assert_eq!(totais, [20_000, 0, 100_000, 0, 5_000]);
     assert_eq!(a["total"], 125_000);
     assert_eq!(a["faixas"][2]["itens"][0]["dias"], 40);
+}
+
+// ---------- Fase 5: DRE, fluxo de caixa e resumo ----------
+
+#[tokio::test]
+async fn dre_do_mes_usa_competencia() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let t = titulo_criado(&app, &token, e, json!({ "competencia": "2026-02-05", "vencimento": "2026-01-20" })).await;
+    baixar(&app, &token, e, t, json!({ "data": "2026-02-19", "conta_pagamento": "1.1.1" })).await;
+    titulo_criado(&app, &token, e, json!({ "tipo": "receber", "conta_resultado": "4.1.1", "competencia": "2026-03-01" })).await;
+    let (s, d) = req(&app, "GET", &format!("/entidades/{e}/dre?mes=2026-02"), Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!((d["receitas"].as_i64(), d["despesas"].as_i64()), (Some(0), Some(103_000)), "despesa 1.000 + juros 30");
+    assert_eq!(d["resultado"], -103_000);
+    assert_eq!((d["de"].as_str(), d["ate"].as_str()), (Some("2026-02-01"), Some("2026-02-28")));
+    assert!(d["contas"].as_array().unwrap().iter().all(|c| c["codigo"].as_str().unwrap() >= "4"), "só receitas e despesas");
+    let (_, d) = req(&app, "GET", &format!("/entidades/{e}/dre?mes=2026-03"), Some(&token), None).await;
+    assert_eq!((d["receitas"].as_i64(), d["resultado"].as_i64()), (Some(100_000), Some(100_000)));
+    let (s, _) = req(&app, "GET", &format!("/entidades/{e}/dre?mes=2026-13"), Some(&token), None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn fluxo_de_caixa_soma_baixas_por_categoria() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let pagar = titulo_criado(&app, &token, e, json!({})).await;
+    let receber = titulo_criado(&app, &token, e, json!({ "tipo": "receber", "conta_resultado": "4.1.1" })).await;
+    baixar(&app, &token, e, pagar, json!({ "data": "2026-02-19", "conta_pagamento": "1.1.1" })).await;
+    baixar(&app, &token, e, receber, json!({ "data": "2026-02-10", "conta_pagamento": "1.1.1", "encargos": 0 })).await;
+    let (s, f) = req(&app, "GET", &format!("/entidades/{e}/fluxo-caixa?mes=2026-02"), Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{f}");
+    assert_eq!(f["saldo_inicial"], 0);
+    assert_eq!(f["entradas"], json!([{ "categoria": "Vendas e serviços", "valor": 100_000 }]));
+    assert_eq!(f["saidas"], json!([{ "categoria": "Aluguel", "valor": 103_000 }]));
+    assert_eq!(f["saldo_final"], -3_000);
+    let (_, m) = req(&app, "GET", &format!("/entidades/{e}/fluxo-caixa?mes=2026-03"), Some(&token), None).await;
+    assert_eq!((m["saldo_inicial"].as_i64(), m["saldo_final"].as_i64()), (Some(-3_000), Some(-3_000)), "mês sem movimento");
+}
+
+#[tokio::test]
+async fn resumo_da_tela_inicial() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    titulo_criado(&app, &token, e, json!({ "competencia": "2026-03-01", "vencimento": "2026-03-08", "valor": 5_000 })).await;
+    titulo_criado(&app, &token, e, json!({ "competencia": "2026-03-01", "vencimento": "2026-03-15", "valor": 20_000 })).await;
+    titulo_criado(&app, &token, e, json!({ "competencia": "2026-03-01", "vencimento": "2026-03-30", "valor": 40_000 })).await;
+    let (s, r) = req(&app, "GET", &format!("/entidades/{e}/resumo?data=2026-03-10"), Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["pagar"], json!({ "total": 25_000, "quantidade": 2, "vencidos_total": 5_000, "vencidos_quantidade": 1 }));
+    assert_eq!(r["receber"]["total"], 0);
+    assert_eq!(r["resultado_mes"], -65_000);
+    assert_eq!(r["saldo_disponivel"], 0);
 }
