@@ -1,0 +1,43 @@
+import { Button, ScrollView, Palette } from "std-widgets.slint";
+import { Estado } from "estado.slint";
+import { Cabecalho } from "comum.slint";
+
+// Explicação da tela atual, por cima dela. Tocar fora fecha.
+export component PainelAjuda inherits Rectangle {
+    background: #00000099;
+    TouchArea { clicked => { Estado.ajuda-aberta = false; } }
+    Rectangle {
+        width: min(root.width - 32px, 480px);
+        height: caixa.preferred-height;
+        background: Palette.background;
+        border-radius: 10px;
+        TouchArea { } // toque dentro do quadro não fecha
+        caixa := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            Text { text: "Ajuda"; font-size: 18px; font-weight: 600; color: Palette.foreground; }
+            Text { text: Estado.ajuda-texto; wrap: word-wrap; color: Palette.foreground; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Button { text: "Glossário"; clicked => { Estado.abrir-glossario(); } }
+                Button { text: "Fechar"; primary: true; clicked => { Estado.ajuda-aberta = false; } }
+            }
+        }
+    }
+}
+
+export component TelaGlossario inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 12px;
+        alignment: start;
+        Cabecalho { titulo: "Glossário"; }
+        for t in Estado.glossario: VerticalLayout {
+            spacing: 2px;
+            Text { text: t.nome; font-weight: 600; color: Palette.foreground; }
+            Text { text: t.texto; wrap: word-wrap; color: Palette.foreground; }
+        }
+    }
+}

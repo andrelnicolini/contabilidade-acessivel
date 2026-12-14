@@ -71,9 +71,48 @@ pub fn faixa(chave: &str) -> &'static str {
     }
 }
 
+const MESES: [&str; 12] = [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+];
+
+fn ano_mes(mes: &str) -> Option<(i32, i32)> {
+    let (a, m) = mes.split_once('-')?;
+    let m: i32 = m.parse().ok()?;
+    (1..=12).contains(&m).then_some((a.parse().ok()?, m))
+}
+
+/// "2026-01" com −1 → "2025-12"; mês inválido volta como veio.
+pub fn mes_somar(mes: &str, n: i32) -> String {
+    let Some((a, m)) = ano_mes(mes) else { return mes.to_string() };
+    let total = a * 12 + (m - 1) + n;
+    format!("{:04}-{:02}", total.div_euclid(12), total.rem_euclid(12) + 1)
+}
+
+/// "2026-12" → "dezembro de 2026".
+pub fn mes_por_extenso(mes: &str) -> String {
+    ano_mes(mes).map(|(a, m)| format!("{} de {a}", MESES[m as usize - 1])).unwrap_or_else(|| mes.to_string())
+}
+
+/// Mês de hoje, "AAAA-MM".
+pub fn mes_atual() -> String {
+    let h = hoje(); // dd/mm/aaaa
+    format!("{}-{}", &h[6..10], &h[3..5])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meses() {
+        assert_eq!(mes_somar("2026-01", -1), "2025-12");
+        assert_eq!(mes_somar("2026-12", 1), "2027-01");
+        assert_eq!(mes_somar("2026-05", 0), "2026-05");
+        assert_eq!(mes_por_extenso("2026-12"), "dezembro de 2026");
+        assert_eq!(mes_por_extenso("2026-03"), "março de 2026");
+        assert_eq!(mes_atual().len(), 7);
+    }
 
     #[test]
     fn data_ida_e_volta() {

@@ -68,5 +68,8 @@ pub fn app(db: SqlitePool) -> Router {
         .route("/entidades/{id}/razao", get(relatorios::razao))
         .route("/entidades/{id}/balancete", get(relatorios::balancete))
         .route("/entidades/{id}/aging", get(relatorios::aging))
+        .route("/entidades/{id}/dre", get(relatorios::dre))
+        .route("/entidades/{id}/fluxo-caixa", get(relatorios::fluxo_caixa))
+        .route("/entidades/{id}/resumo", get(relatorios::resumo))
         .with_state(db)
 }

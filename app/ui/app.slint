@@ -1,17 +1,40 @@
 import { Palette } from "std-widgets.slint";
 import { Estado } from "estado.slint";
-import { TelaLogin, TelaEntidades, TelaMais } from "inicio.slint";
+import { TelaLogin, TelaEntidades, TelaMais, TelaInicio } from "inicio.slint";
 import { TelaLista, TelaDetalhe } from "titulos.slint";
 import { TelaNovaConta, TelaBaixa } from "formularios.slint";
 import { TelaRazonete } from "razonete.slint";
-import { TelaContabilidade, TelaBalancete, TelaRazao, TelaVencidos } from "contabilidade.slint";
+import { TelaContabilidade, TelaBalancete, TelaRazao, TelaVencidos, TelaDre, TelaFluxo } from "contabilidade.slint";
+import { PainelAjuda, TelaGlossario } from "ajuda.slint";
 import { TelaCadastros, TelaEditarCadastro, TelaEditarTitulo } from "cadastros.slint";
 
 export { Estado }
 
+// "?" que explica a tela atual: fica no menu (lateral ou de baixo), não por cima do conteúdo.
+component BotaoAjuda inherits Rectangle {
+    in property <string> texto: "?";
+    min-height: 44px;
+    border-radius: 22px;
+    background: area.has-hover ? Palette.alternate-background : transparent;
+    border-width: 1px;
+    border-color: Palette.border;
+    accessible-role: button;
+    accessible-label: "Ajuda desta tela";
+    accessible-action-default => { Estado.abrir-ajuda(); }
+    area := TouchArea { clicked => { Estado.abrir-ajuda(); } }
+    Text {
+        text: root.texto;
+        font-weight: 600;
+        color: Palette.foreground;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 component Aba inherits Rectangle {
     in property <string> texto;
     in property <string> chave;
+    in property <length> fonte: 14px;
     property <bool> ativa: Estado.aba == root.chave;
     min-height: 44px;
     background: ativa ? Palette.accent-background : area.has-hover ? Palette.alternate-background : transparent;
@@ -21,6 +44,7 @@ component Aba inherits Rectangle {
         text: root.texto;
         color: root.ativa ? Palette.accent-foreground : Palette.foreground;
         font-weight: root.ativa ? 600 : 400;
+        font-size: root.fonte;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -70,10 +94,12 @@ export component Principal inherits Window {
                     padding: 8px;
                     spacing: 4px;
                     alignment: start;
+                    Aba { texto: "Início"; chave: "inicio"; }
                     Aba { texto: "A pagar"; chave: "pagar"; }
                     Aba { texto: "A receber"; chave: "receber"; }
                     Aba { texto: "Contabilidade"; chave: "contabil"; }
                     Aba { texto: "Mais"; chave: "mais"; }
+                    BotaoAjuda { texto: "? Ajuda desta tela"; }
                 }
             }
             // layout (não Rectangle) para a tela da vez ocupar a largura toda
@@ -100,16 +126,30 @@ export component Principal inherits Window {
                 if Estado.tela == "cadastros": TelaCadastros { }
                 if Estado.tela == "cadastro": TelaEditarCadastro { }
                 if Estado.tela == "editar-titulo": TelaEditarTitulo { }
+                if Estado.tela == "inicio": TelaInicio { }
+                if Estado.tela == "dre": TelaDre { }
+                if Estado.tela == "fluxo": TelaFluxo { }
+                if Estado.tela == "glossario": TelaGlossario { }
             }
         }
 
         if !root.largo && root.com-menu && root.virtual-keyboard-size.height == 0: HorizontalLayout {
             padding: 4px;
-            spacing: 4px;
-            Aba { texto: "A pagar"; chave: "pagar"; }
-            Aba { texto: "A receber"; chave: "receber"; }
-            Aba { texto: "Contábil"; chave: "contabil"; }
-            Aba { texto: "Mais"; chave: "mais"; }
+            spacing: 2px;
+            // 5 abas + "?" em 320 px: fonte menor que a do menu lateral
+            Aba { texto: "Início"; chave: "inicio"; fonte: 12px; horizontal-stretch: 1; }
+            Aba { texto: "Pagar"; chave: "pagar"; fonte: 12px; horizontal-stretch: 1; }
+            Aba { texto: "Receber"; chave: "receber"; fonte: 12px; horizontal-stretch: 1; }
+            Aba { texto: "Contábil"; chave: "contabil"; fonte: 12px; horizontal-stretch: 1; }
+            Aba { texto: "Mais"; chave: "mais"; fonte: 12px; horizontal-stretch: 1; }
+            BotaoAjuda { width: 40px; min-height: 40px; border-radius: 20px; }
         }
+    }
+
+    if Estado.ajuda-aberta: PainelAjuda {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
     }
 }

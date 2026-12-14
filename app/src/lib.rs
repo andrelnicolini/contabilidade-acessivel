@@ -10,10 +10,12 @@ use contabil::Centavos;
 use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
+mod ajuda;
 mod api;
 mod cadastros;
 mod contabilidade;
 mod formato;
+mod inicio;
 mod sessao;
 
 slint::include_modules!();
@@ -39,6 +41,10 @@ struct Local {
     cadastros: Value,  // a lista aberta em Mais › cadastros
     cad_chave: String, // id (ou código, nas categorias) do item em edição
     cad_pai: String,   // grupo da categoria nova
+    dre_mes: String,   // AAAA-MM na tela do DRE
+    dre_de: String,    // período do DRE, para o razão de uma conta dele
+    dre_ate: String,
+    fluxo_mes: String,
 }
 
 thread_local! {
@@ -200,7 +206,7 @@ fn abrir_entidade(id: i64, nome: String) {
     });
     ui(|e| e.set_entidade_nome(nome.into()));
     recarregar_locais();
-    abrir_aba("pagar".into());
+    abrir_aba("inicio".into());
 }
 
 /// Cadastros ativos que os formulários usam nos seletores.
@@ -226,6 +232,7 @@ fn abrir_aba(aba: String) {
     });
     ui(|e| e.set_aba(aba.as_str().into()));
     match aba.as_str() {
+        "inicio" => inicio::carregar(),
         "mais" => ir("mais"),
         "contabil" => ir("contabilidade"),
         _ => carregar_titulos(),
@@ -356,7 +363,10 @@ fn voltar() {
         Some("razao") => contabilidade::carregar_razao(),
         Some("vencidos") => contabilidade::carregar_vencidos(),
         Some("cadastros") => cadastros::carregar(),
-        Some(t @ ("contabilidade" | "mais")) => ir(t),
+        Some("dre") => contabilidade::carregar_dre(),
+        Some("fluxo") => contabilidade::carregar_fluxo(),
+        Some("inicio") => inicio::carregar(),
+        Some(t @ ("contabilidade" | "mais" | "glossario")) => ir(t),
         _ => abrir_aba(aba),
     }
 }
@@ -608,6 +618,8 @@ fn ligar(e: Estado) {
     e.on_confirmar_baixa(confirmar_baixa);
     contabilidade::ligar(&e);
     cadastros::ligar(&e);
+    inicio::ligar(&e);
+    ajuda::ligar(&e);
 }
 
 #[cfg_attr(target_family = "wasm", wasm_bindgen(start))]

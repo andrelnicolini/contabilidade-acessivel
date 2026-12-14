@@ -1,4 +1,4 @@
-//! Balancete, razão e vencidos (aging): só leitura, a API calcula tudo.
+//! DRE, fluxo de caixa, balancete, razão e vencidos (aging): só leitura, a API calcula tudo.
 
 use super::*;
 
@@ -34,6 +34,89 @@ pub fn ligar(e: &Estado) {
         carregar_vencidos();
     });
     e.on_atualizar_vencidos(carregar_vencidos);
+    e.on_abrir_dre(|| {
+        daqui();
+        abrir_dre(formato::mes_atual());
+    });
+    e.on_mudar_mes_dre(|n| abrir_dre(local(|l| formato::mes_somar(&l.dre_mes, n))));
+    // a conta do DRE abre o razão do mês que está na tela, não o mês de hoje
+    e.on_abrir_razao_dre(|conta| {
+        daqui();
+        let (de, ate) = local(|l| {
+            l.razao_conta = conta.into();
+            (l.dre_de.clone(), l.dre_ate.clone())
+        });
+        ui(|e| {
+            e.set_razao_de(formato::data_para_tela(&de).into());
+            e.set_razao_ate(formato::data_para_tela(&ate).into());
+        });
+        carregar_razao();
+    });
+    e.on_abrir_fluxo(|| {
+        daqui();
+        abrir_fluxo(formato::mes_atual());
+    });
+    e.on_mudar_mes_fluxo(|n| abrir_fluxo(local(|l| formato::mes_somar(&l.fluxo_mes, n))));
+}
+
+pub fn abrir_dre(mes: String) {
+    local(|l| l.dre_mes = mes);
+    carregar_dre();
+}
+
+pub fn carregar_dre() {
+    let mes = local(|l| l.dre_mes.clone());
+    api::get(&ent(&format!("/dre?mes={mes}")), move |v| {
+        let contas: Vec<ContaBalancete> = lista(&v["contas"])
+            .iter()
+            .map(|c| ContaBalancete {
+                codigo: s(&c["codigo"]).into(),
+                nome: s(&c["nome"]).into(),
+                nivel: n(&c["nivel"]) as i32,
+                saldo: formato::reais(n(&c["saldo"])).into(),
+                analitica: c["analitica"] == true,
+            })
+            .collect();
+        let resultado = n(&v["resultado"]);
+        local(|l| (l.dre_de, l.dre_ate) = (s(&v["de"]), s(&v["ate"])));
+        ui(|e| {
+            e.set_dre_mes_nome(formato::mes_por_extenso(&mes).into());
+            e.set_dre_contas(modelo(contas));
+            e.set_dre_receitas(formato::reais(n(&v["receitas"])).into());
+            e.set_dre_despesas(formato::reais(n(&v["despesas"])).into());
+            e.set_dre_resultado(formato::reais(resultado.abs()).into());
+            e.set_dre_sobrou(resultado >= 0);
+        });
+        ir("dre");
+    });
+}
+
+pub fn abrir_fluxo(mes: String) {
+    local(|l| l.fluxo_mes = mes);
+    carregar_fluxo();
+}
+
+pub fn carregar_fluxo() {
+    let mes = local(|l| l.fluxo_mes.clone());
+    api::get(&ent(&format!("/fluxo-caixa?mes={mes}")), move |v| {
+        let itens = |chave: &str| -> Vec<ValorNomeado> {
+            lista(&v[chave])
+                .iter()
+                .map(|i| ValorNomeado { nome: s(&i["categoria"]).into(), valor: formato::reais(n(&i["valor"])).into() })
+                .collect()
+        };
+        let (entradas, saidas) = (itens("entradas"), itens("saidas"));
+        ui(|e| {
+            e.set_fluxo_mes_nome(formato::mes_por_extenso(&mes).into());
+            e.set_fluxo_inicial(formato::reais(n(&v["saldo_inicial"])).into());
+            e.set_fluxo_entradas(modelo(entradas));
+            e.set_fluxo_saidas(modelo(saidas));
+            e.set_fluxo_total_entradas(formato::reais(n(&v["total_entradas"])).into());
+            e.set_fluxo_total_saidas(formato::reais(n(&v["total_saidas"])).into());
+            e.set_fluxo_final(formato::reais(n(&v["saldo_final"])).into());
+        });
+        ir("fluxo");
+    });
 }
 
 pub fn carregar_balancete() {

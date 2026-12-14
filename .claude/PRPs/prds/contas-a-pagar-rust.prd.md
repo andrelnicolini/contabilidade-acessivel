@@ -146,7 +146,7 @@ Login → tela inicial (a pagar esta semana, saldo, resultado do mês) → "Nova
 | 4A | Pagar/receber + contabilidade visível (API) | Títulos avulsos, parcelados e recorrentes; baixas, cancelamento e estorno; lançamento, razão, balancete e aging via API | complete | - | 2, 3 | [fase-4a-titulos-api.plan.md](../plans/fase-4a-titulos-api.plan.md) |
 | 4B | Telas do fluxo do MVP | Telas Slint: login lembrado, entidade, listas a pagar/receber, nova conta (avulsa/parcelada/mensal), baixa, razonete; navegação adaptativa; correções visuais da Fase 1 | complete | - | 4A | [fase-4b-telas-mvp.plan.md](../plans/fase-4b-telas-mvp.plan.md) |
 | 4C | Telas de contabilidade e cadastros | Razão, balancete, aging, cadastros completos (editar/inativar), ajuste de valor | complete | - | 4B | [fase-4c-telas-contabilidade-cadastros.plan.md](../plans/fase-4c-telas-contabilidade-cadastros.plan.md) |
-| 5 | Relatórios + BI + ajuda | DRE, fluxo de caixa realizado, tela inicial com indicadores, "?" e glossário | pending | with 6 | 4 | - |
+| 5 | Relatórios + BI + ajuda | DRE, fluxo de caixa realizado, tela inicial com indicadores, "?" e glossário | complete | with 6 | 4 | [fase-5-relatorios-bi-ajuda.plan.md](../plans/fase-5-relatorios-bi-ajuda.plan.md) |
 | 6 | Conciliação + migração | Importação OFX/CSV e conciliação; importar o backup JSON do app atual | pending | with 5 | 4 | - |
 | 7 | Empacotar para portfólio | Instalador Windows, APK, build web, README com prints e guia do Tailscale | pending | - | 5, 6 | - |
 

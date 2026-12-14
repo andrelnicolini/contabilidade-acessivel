@@ -29,6 +29,24 @@ component FiltroData inherits HorizontalLayout {
     }
 }
 
+// "←  dezembro de 2026  →"
+component SeletorMes inherits HorizontalLayout {
+    in property <string> nome;
+    callback mudar(int);
+    spacing: 8px;
+    alignment: center;
+    Button { text: "←"; accessible-label: "Mês anterior"; enabled: !Estado.ocupado; clicked => { root.mudar(-1); } }
+    Text {
+        text: root.nome;
+        font-size: 16px;
+        min-width: 170px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: Palette.foreground;
+    }
+    Button { text: "→"; accessible-label: "Próximo mês"; enabled: !Estado.ocupado; clicked => { root.mudar(1); } }
+}
+
 export component TelaContabilidade inherits ScrollView {
     content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
     VerticalLayout {
@@ -38,13 +56,17 @@ export component TelaContabilidade inherits ScrollView {
         TextoGrande { text: "Contabilidade"; }
         Text { text: Estado.entidade-nome; color: Palette.foreground; }
         for item[i] in [
+            { nome: "DRE do mês", detalhe: "Sobrou ou faltou?" },
+            { nome: "Fluxo de caixa", detalhe: "Por onde o dinheiro entrou e saiu" },
             { nome: "Balancete", detalhe: "Quanto tem em cada conta" },
             { nome: "Vencidos a pagar", detalhe: "Contas atrasadas, por tempo de atraso" },
             { nome: "Vencidos a receber", detalhe: "O que estão te devendo, por tempo de atraso" },
         ]: LinhaTocavel {
             tocado => {
-                if i == 0 { Estado.abrir-balancete(); }
-                else if i == 1 { Estado.abrir-vencidos("pagar"); }
+                if i == 0 { Estado.abrir-dre(); }
+                else if i == 1 { Estado.abrir-fluxo(); }
+                else if i == 2 { Estado.abrir-balancete(); }
+                else if i == 3 { Estado.abrir-vencidos("pagar"); }
                 else { Estado.abrir-vencidos("receber"); }
             }
             VerticalLayout {
@@ -191,5 +213,75 @@ export component TelaVencidos inherits ScrollView {
             }
         }
         Par { rotulo: "Total em aberto"; valor: Estado.vencidos-total; forte: true; }
+    }
+}
+
+export component TelaDre inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        Cabecalho { titulo: "DRE do mês"; }
+        SeletorMes { nome: Estado.dre-mes-nome; mudar(n) => { Estado.mudar-mes-dre(n); } }
+        if Estado.dre-contas.length == 0 && !Estado.ocupado: Text {
+            text: "Nada lançado neste mês.";
+            color: Palette.foreground;
+        }
+        VerticalLayout {
+            for c in Estado.dre-contas: LinhaTocavel {
+                tocado => { if c.analitica { Estado.abrir-razao-dre(c.codigo); } }
+                Rectangle { width: (c.nivel - 1) * 14px; }
+                Text {
+                    text: c.codigo + "  " + c.nome;
+                    color: Palette.foreground;
+                    font-weight: c.analitica ? 400 : 600;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                Text { text: c.saldo; color: Palette.foreground; font-weight: c.analitica ? 400 : 600; }
+                Text { text: c.analitica ? "›" : " "; color: Palette.foreground; width: 10px; }
+            }
+        }
+        Par { rotulo: "Receitas"; valor: Estado.dre-receitas; }
+        Par { rotulo: "Despesas"; valor: Estado.dre-despesas; }
+        Separador { }
+        Par { rotulo: Estado.dre-sobrou ? "Sobrou" : "Faltou"; valor: Estado.dre-resultado; forte: true; }
+        Text {
+            text: "Conta pela data da compra ou do serviço, não pela do pagamento. Toque numa categoria para ver os lançamentos dela no mês.";
+            font-size: 12px;
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
+    }
+}
+
+export component TelaFluxo inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        Cabecalho { titulo: "Fluxo de caixa"; }
+        SeletorMes { nome: Estado.fluxo-mes-nome; mudar(n) => { Estado.mudar-mes-fluxo(n); } }
+        Par { rotulo: "Saldo no início do mês"; valor: Estado.fluxo-inicial; }
+        Separador { }
+        Text { text: "Entradas"; font-weight: 600; color: Palette.foreground; }
+        if Estado.fluxo-entradas.length == 0: Text { text: "Nenhuma entrada."; font-size: 13px; color: Palette.foreground; }
+        for x in Estado.fluxo-entradas: Par { rotulo: x.nome; valor: x.valor; }
+        Par { rotulo: "Total de entradas"; valor: Estado.fluxo-total-entradas; forte: true; }
+        Separador { }
+        Text { text: "Saídas"; font-weight: 600; color: Palette.foreground; }
+        if Estado.fluxo-saidas.length == 0: Text { text: "Nenhuma saída."; font-size: 13px; color: Palette.foreground; }
+        for x in Estado.fluxo-saidas: Par { rotulo: x.nome; valor: x.valor; }
+        Par { rotulo: "Total de saídas"; valor: Estado.fluxo-total-saidas; forte: true; }
+        Separador { }
+        Par { rotulo: "Saldo no fim do mês"; valor: Estado.fluxo-final; forte: true; }
+        Text {
+            text: "Só o dinheiro que entrou ou saiu de fato, em dinheiro e nas contas bancárias, pela data do pagamento.";
+            font-size: 12px;
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
     }
 }
