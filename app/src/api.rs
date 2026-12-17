@@ -7,14 +7,21 @@ use serde_json::Value;
 
 // No navegador o site é servido pelo próprio servidor: caminho relativo basta.
 #[cfg(target_family = "wasm")]
-fn base() -> &'static str {
-    ""
+fn base() -> String {
+    String::new()
+}
+
+/// O endereço digitado no login; sem ele, o do build (`API_URL`) ou o próprio PC.
+#[cfg(not(target_family = "wasm"))]
+fn base() -> String {
+    crate::local(|l| l.sessao["servidor"].as_str().map(String::from)).unwrap_or_else(|| PADRAO.to_string())
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn base() -> &'static str {
-    option_env!("API_URL").unwrap_or("http://127.0.0.1:3000")
-}
+pub const PADRAO: &str = match option_env!("API_URL") {
+    Some(u) => u,
+    None => "http://127.0.0.1:3000",
+};
 
 thread_local! {
     static PENDENTES: Cell<u32> = const { Cell::new(0) };

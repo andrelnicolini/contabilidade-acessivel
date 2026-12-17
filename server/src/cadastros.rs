@@ -325,10 +325,10 @@ pub async fn alterar_contato(
 
 #[derive(Deserialize)]
 pub struct NovoBanco {
-    nome: String,
-    banco: Option<String>,
-    agencia: Option<String>,
-    numero: Option<String>,
+    pub(crate) nome: String,
+    pub(crate) banco: Option<String>,
+    pub(crate) agencia: Option<String>,
+    pub(crate) numero: Option<String>,
 }
 
 type LinhaBanco = (i64, String, Option<String>, Option<String>, Option<String>, String, bool, Option<i64>);
@@ -362,8 +362,20 @@ pub async fn criar_banco(
     Json(novo): Json<NovoBanco>,
 ) -> Criado {
     exigir_membro(&db, entidade, usuario.id).await?;
-    let nome = obrigatorio("nome", &novo.nome)?;
     let mut tx = db.begin().await?;
+    let dados = inserir_banco(&mut tx, entidade, usuario.id, &novo).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(dados)))
+}
+
+/// Conta bancária com a sua subconta em 1.1.2; devolve o que a rota devolve.
+pub(crate) async fn inserir_banco(
+    tx: &mut SqliteConnection,
+    entidade: i64,
+    usuario: i64,
+    novo: &NovoBanco,
+) -> Resultado<Value> {
+    let nome = obrigatorio("nome", &novo.nome)?;
     let filhas: Vec<String> =
         sqlx::query_scalar("SELECT codigo FROM contas WHERE entidade_id = ? AND codigo LIKE '1.1.2.%'")
             .bind(entidade)
@@ -375,7 +387,7 @@ pub async fn criar_banco(
         .max()
         .unwrap_or(0);
     let codigo = format!("{CONTA_BANCOS}.{:03}", ultimo + 1);
-    inserir_conta(&mut tx, entidade, &codigo, &nome).await?;
+    inserir_conta(&mut *tx, entidade, &codigo, &nome).await?;
     let id = sqlx::query(
         "INSERT INTO contas_bancarias (entidade_id, nome, banco, agencia, numero, conta_codigo)
          VALUES (?, ?, ?, ?, ?, ?)",
@@ -391,9 +403,8 @@ pub async fn criar_banco(
     .last_insert_rowid();
     let dados = json!({ "id": id, "nome": nome, "banco": novo.banco, "agencia": novo.agencia,
                         "numero": novo.numero, "conta_codigo": codigo });
-    registrar(&mut tx, Some(entidade), Some(usuario.id), "criar", "contas_bancarias", id, &dados).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(dados)))
+    registrar(&mut *tx, Some(entidade), Some(usuario), "criar", "contas_bancarias", id, &dados).await?;
+    Ok(dados)
 }
 
 /// Nome e situação andam junto com a subconta contábil do banco.
@@ -450,10 +461,24 @@ pub async fn saldo_abertura(
 ) -> Criado {
     exigir_membro(&db, entidade, usuario.id).await?;
     let dia = data("data", &s.data)?;
-    if s.valor == 0 {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let dados = gravar_saldo_abertura(&mut tx, entidade, usuario.id, item, dia, s.valor).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(dados)))
+}
+
+/// Lança o saldo inicial do banco `item` contra o patrimônio (3.1), antes de todo movimento dele.
+pub(crate) async fn gravar_saldo_abertura(
+    tx: &mut SqliteConnection,
+    entidade: i64,
+    usuario: i64,
+    item: i64,
+    dia: time::Date,
+    valor: i64,
+) -> Resultado<Value> {
+    if valor == 0 {
         return Err(ErroApi::Invalido("informe um saldo diferente de zero".into()));
     }
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let (nome, conta, abertura): (String, String, Option<i64>) = sqlx::query_as(
         "SELECT nome, conta_codigo, saldo_abertura_lancamento_id FROM contas_bancarias WHERE entidade_id = ? AND id = ?",
     )
@@ -479,22 +504,21 @@ pub async fn saldo_abertura(
             "o saldo de abertura tem de ser anterior a todo movimento desta conta; escolha uma data mais antiga".into(),
         ));
     }
-    let v = Centavos(s.valor.abs());
-    let partidas = if s.valor > 0 {
+    let v = Centavos(valor.abs());
+    let partidas = if valor > 0 {
         vec![Partida::debito(&conta, v), Partida::credito("3.1", v)]
     } else {
         vec![Partida::debito("3.1", v), Partida::credito(&conta, v)]
     };
-    let plano = carregar_plano(&mut tx, entidade).await?;
+    let plano = carregar_plano(&mut *tx, entidade).await?;
     let l = Lancamento::novo(&plano, dia, format!("Saldo de abertura: {nome}"), partidas)?;
-    let lid = gravar_lancamento(&mut tx, entidade, usuario.id, &l).await?;
+    let lid = gravar_lancamento(&mut *tx, entidade, usuario, &l).await?;
     sqlx::query("UPDATE contas_bancarias SET saldo_abertura_lancamento_id = ? WHERE id = ?")
         .bind(lid)
         .bind(item)
         .execute(&mut *tx)
         .await?;
-    let dados = json!({ "data": s.data, "valor": s.valor, "lancamento_id": lid });
-    registrar(&mut tx, Some(entidade), Some(usuario.id), "saldo_abertura", "contas_bancarias", item, &dados).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(dados)))
+    let dados = json!({ "data": dia.to_string(), "valor": valor, "lancamento_id": lid });
+    registrar(&mut *tx, Some(entidade), Some(usuario), "saldo_abertura", "contas_bancarias", item, &dados).await?;
+    Ok(dados)
 }

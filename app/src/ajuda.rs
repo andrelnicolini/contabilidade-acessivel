@@ -24,8 +24,11 @@ pub fn ligar(e: &Estado) {
 
 pub fn texto(tela: &str) -> &'static str {
     match tela {
-        "login" => "Entre com seu login e senha. O primeiro usuário pode se cadastrar sozinho; os outros são criados por ele.",
-        "entidades" => "Entidade é de quem são as contas: você, sua casa ou sua empresa. Cada uma tem a sua contabilidade separada.",
+        "login" => "Entre com seu login e senha. O primeiro usuário pode se cadastrar sozinho; os outros são criados por ele. \
+                    Servidor é o endereço do PC que guarda os dados: neste PC, 127.0.0.1:3000; no celular, o IP do PC na \
+                    rede ou no Tailscale, como 192.168.0.10:3000.",
+        "entidades" => "Entidade é de quem são as contas: você, sua casa ou sua empresa. Cada uma tem a sua contabilidade separada. \
+                        \"Criar dados de exemplo\" monta uma entidade com meses de contas inventadas, para ver o app funcionando.",
         "inicio" => "O resumo de hoje. Saldo disponível é o que há em dinheiro e nas contas bancárias. Resultado do mês é o que \
                      entrou menos o que foi gasto no mês, pela data da compra ou do serviço. Toque num número para ver o detalhe.",
         "lista" => "As contas desta aba, da que vence primeiro para a última. Marque a caixa para ver também as já pagas e as \

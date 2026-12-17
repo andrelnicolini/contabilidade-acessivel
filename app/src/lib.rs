@@ -19,6 +19,8 @@ mod formato;
 mod importar;
 mod inicio;
 mod sessao;
+#[cfg(not(any(target_family = "wasm", target_os = "android")))]
+mod servidor_local;
 
 slint::include_modules!();
 
@@ -148,8 +150,7 @@ fn mostrar_erro(msg: &str) {
 /// 401 sem sessão é o login que falhou; com sessão, ela venceu. Decidir pela requisição, e não pela
 /// tela, porque várias buscas da mesma sessão vencida respondem 401 juntas.
 fn sem_sessao(com_sessao: bool) {
-    local(|l| *l = Local::default());
-    sessao::apagar();
+    esquecer_sessao();
     let msg = if com_sessao {
         "Sua sessão expirou. Entre de novo."
     } else {
@@ -163,10 +164,49 @@ fn sem_sessao(com_sessao: bool) {
 
 // ---------- login e entidade ----------
 
+/// Apaga token e entidade; o endereço do servidor fica lembrado no aparelho.
+fn esquecer_sessao() {
+    local(|l| {
+        let servidor = l.sessao["servidor"].clone();
+        *l = Local::default();
+        if servidor.is_null() {
+            sessao::apagar();
+        } else {
+            l.sessao = json!({ "servidor": servidor });
+            sessao::gravar(&l.sessao);
+        }
+    });
+}
+
+/// Confere e guarda o endereço digitado no login (no navegador não há campo: falso só se inválido).
+fn usar_servidor() -> bool {
+    if cfg!(target_family = "wasm") {
+        return true;
+    }
+    let digitado = ui(|e| e.get_servidor().to_string());
+    let Some(endereco) = formato::endereco_servidor(&digitado) else {
+        mostrar_erro("Digite o endereço do servidor, como 192.168.0.10:3000");
+        return false;
+    };
+    local(|l| {
+        l.sessao = json!({ "servidor": endereco });
+        sessao::gravar(&l.sessao);
+    });
+    true
+}
+
 fn iniciar() {
     let guardada = sessao::ler();
     local(|l| l.sessao = guardada.clone());
-    ui(|e| e.set_hoje(formato::hoje().into()));
+    #[cfg(not(target_family = "wasm"))]
+    let servidor = guardada["servidor"].as_str().unwrap_or(api::PADRAO).to_string();
+    #[cfg(target_family = "wasm")]
+    let servidor = String::new();
+    ui(|e| {
+        e.set_hoje(formato::hoje().into());
+        e.set_pode_escolher_servidor(cfg!(not(target_family = "wasm")));
+        e.set_servidor(servidor.into());
+    });
     if guardada["token"].is_null() {
         ir("login");
     } else if let Some(id) = guardada["entidade"].as_i64() {
@@ -177,18 +217,21 @@ fn iniciar() {
 }
 
 fn entrar(login: String, senha: String) {
+    if !usar_servidor() {
+        return;
+    }
     api::post("/sessao", json!({ "login": login, "senha": senha }), |v| {
-        let nova = json!({ "token": v["token"] });
-        sessao::gravar(&nova);
-        local(|l| l.sessao = nova);
+        local(|l| {
+            l.sessao["token"] = v["token"].clone();
+            sessao::gravar(&l.sessao);
+        });
         carregar_entidades();
     });
 }
 
 fn sair() {
     api::delete("/sessao");
-    local(|l| *l = Local::default());
-    sessao::apagar();
+    esquecer_sessao();
     ir("login");
 }
 
@@ -198,10 +241,16 @@ fn carregar_entidades() {
             .iter()
             .map(|e| Entidade { id: n(&e["id"]) as i32, nome: s(&e["nome"]).into(), tipo: s(&e["tipo"]).into() })
             .collect();
-        ui(|e| e.set_entidades(modelo(itens)));
+        ui(|e| {
+            e.set_tem_exemplo(lista(&v).iter().any(|e| e["nome"] == EXEMPLO));
+            e.set_entidades(modelo(itens));
+        });
         ir("entidades");
     });
 }
+
+/// Nome dado pelo servidor à entidade de `POST /entidades/exemplo`.
+const EXEMPLO: &str = "Exemplo (demonstração)";
 
 fn criar_entidade(nome: String, empresa: bool) {
     let tipo = if empresa { "empresa" } else { "pessoa_fisica" };
@@ -594,6 +643,9 @@ fn ligar(e: Estado) {
     e.on_abrir_aba(|a| abrir_aba(a.into()));
     e.on_entrar(|l, s| entrar(l.into(), s.into()));
     e.on_criar_usuario(|login, nome, senha| {
+        if !usar_servidor() {
+            return;
+        }
         let (login, senha) = (login.to_string(), senha.to_string());
         let corpo = json!({ "login": login, "nome": nome.as_str(), "senha": senha });
         api::post("/usuarios", corpo, move |_| entrar(login, senha));
@@ -601,6 +653,7 @@ fn ligar(e: Estado) {
     e.on_sair(sair);
     e.on_escolher_entidade(|ent| abrir_entidade(ent.id.into(), ent.nome.into()));
     e.on_criar_entidade(|nome, empresa| criar_entidade(nome.into(), empresa));
+    e.on_criar_exemplo(|| api::post("/entidades/exemplo", json!({}), |v| abrir_entidade(n(&v["id"]), s(&v["nome"]))));
     e.on_trocar_entidade(carregar_entidades);
     e.on_recarregar(carregar_titulos);
     e.on_abrir_titulo(|id| {
@@ -640,6 +693,8 @@ pub fn run() {
     let tela = Principal::new().expect("falha ao criar a janela");
     JANELA.with(|j| *j.borrow_mut() = Some(tela.as_weak()));
     ligar(tela.global::<Estado>());
+    #[cfg(not(any(target_family = "wasm", target_os = "android")))]
+    servidor_local::iniciar_se_preciso(sessao::ler()["servidor"].as_str().unwrap_or(api::PADRAO));
     iniciar();
     tela.run().expect("falha no loop da interface");
 }

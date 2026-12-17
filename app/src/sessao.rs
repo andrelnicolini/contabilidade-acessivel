@@ -16,14 +16,18 @@ mod guarda {
         let _ = PASTA.set(pasta);
     }
 
-    fn arquivo() -> Option<PathBuf> {
-        let pasta = PASTA.get().cloned().or_else(|| {
+    /// Onde o app guarda a sessão e, no PC, o banco do servidor embutido.
+    pub fn pasta() -> Option<PathBuf> {
+        PASTA.get().cloned().or_else(|| {
             std::env::var_os("APPDATA")
                 .map(PathBuf::from)
                 .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
                 .map(|p| p.join("contabilidade-acessivel"))
-        })?;
-        Some(pasta.join("sessao.json"))
+        })
+    }
+
+    fn arquivo() -> Option<PathBuf> {
+        Some(pasta()?.join("sessao.json"))
     }
 
     pub fn ler() -> Option<String> {
@@ -69,6 +73,8 @@ mod guarda {
 
 #[cfg(target_os = "android")]
 pub use guarda::definir_pasta;
+#[cfg(not(any(target_family = "wasm", target_os = "android")))]
+pub use guarda::pasta;
 
 pub fn ler() -> Value {
     guarda::ler().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
