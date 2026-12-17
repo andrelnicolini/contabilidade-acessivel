@@ -244,15 +244,17 @@ checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
 
 [[package]]
 name = "app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "contabil",
  "ehttp",
  "rfd",
  "serde_json",
+ "server",
  "slint",
  "slint-build",
  "time",
+ "tokio",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -1003,7 +1005,7 @@ dependencies = [
 
 [[package]]
 name = "contabil"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "time",
@@ -4657,7 +4659,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argon2",
  "axum",

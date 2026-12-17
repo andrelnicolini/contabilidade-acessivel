@@ -1,0 +1,73 @@
+# Numa tag v* (ex.: v1.0.0): instalador Windows, APK e versão web, anexados a uma Release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install wasm-pack cargo-packager --locked
+      # o before-packaging-command compila a versão web, o app e o servidor
+      - run: cargo packager --release -p app
+      - name: Versão web em zip
+        shell: pwsh
+        run: Compress-Archive -Path app/web/* -DestinationPath "contabilidade-acessivel-web-$($env:GITHUB_REF_NAME.TrimStart('v')).zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            target/instalador/*.exe
+            contabilidade-acessivel-web-*.zip
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r30
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-apk --locked
+      # shortcut: assinado com uma chave de teste criada aqui (serve para instalar à mão); chave própria se for para loja
+      - name: Chave de assinatura
+        run: keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Contabilidade acessivel"
+      - name: APK
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          CARGO_APK_RELEASE_KEYSTORE: ${{ runner.temp }}/release.keystore
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: android
+        # --lib: sem ele o cargo-apk também tenta o binário do PC e falha depois de gerar o APK
+        run: |
+          cargo apk build -p app --release --lib
+          cp target/release/apk/*.apk "contabilidade-acessivel-${GITHUB_REF_NAME#v}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: contabilidade-acessivel-*.apk
+
+  release:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: arquivos
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

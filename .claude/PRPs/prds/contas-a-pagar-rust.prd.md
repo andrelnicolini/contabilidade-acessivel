@@ -148,7 +148,7 @@ Login → tela inicial (a pagar esta semana, saldo, resultado do mês) → "Nova
 | 4C | Telas de contabilidade e cadastros | Razão, balancete, aging, cadastros completos (editar/inativar), ajuste de valor | complete | - | 4B | [fase-4c-telas-contabilidade-cadastros.plan.md](../plans/fase-4c-telas-contabilidade-cadastros.plan.md) |
 | 5 | Relatórios + BI + ajuda | DRE, fluxo de caixa realizado, tela inicial com indicadores, "?" e glossário | complete | with 6 | 4 | [fase-5-relatorios-bi-ajuda.plan.md](../plans/fase-5-relatorios-bi-ajuda.plan.md) |
 | 6 | Conciliação + migração | Importação OFX/CSV e conciliação; importar o backup JSON do app atual | complete | with 5 | 4 | [fase-6-conciliacao-migracao.plan.md](../plans/fase-6-conciliacao-migracao.plan.md) |
-| 7 | Empacotar para portfólio | Instalador Windows, APK, build web, README com prints e guia do Tailscale | pending | - | 5, 6 | - |
+| 7 | Empacotar para portfólio | Instalador Windows, APK, build web, README com prints e guia do Tailscale | complete | - | 5, 6 | [fase-7-empacotar-portfolio.plan.md](../plans/fase-7-empacotar-portfolio.plan.md) |
 
 ### Phase Details
 
@@ -232,6 +232,10 @@ As Fases 2 e 3 só dependem da estrutura da Fase 1 e não tocam os mesmos arquiv
 | Migração (Fase 6) | "Cartão"/"Empréstimo" viram despesa 5.1.x; baixas antigas saem de uma conta escolhida na importação | Mapear categoria a categoria; sempre Dinheiro | Sem redigitar; o app antigo não tem o detalhe |
 | Arquivos (Fase 6) | Seletor do sistema (`rfd`) no desktop e no navegador; sem importação no celular | Colar texto | Importar é tarefa de mesa, uma vez por mês |
 | Sugestão de par (Fase 6) | Mesmo banco, valor exato, até 5 dias | Mesmo dia | Compensação de boleto e fins de semana |
+| Servidor no PC (Fase 7) | O app do PC liga o servidor embutido se nada responde no endereço local; banco em %APPDATA% | Instalar servidor à parte ou como serviço | Um instalador, nenhum terminal; `server.exe` incluso para uso sem janela |
+| Endereço do servidor (Fase 7) | Campo "Servidor" no login, lembrado no aparelho | Endereço fixo no build | Um APK só serve para qualquer PC, na rede ou no Tailscale |
+| Demonstração (Fase 7) | Botão "Criar dados de exemplo" (rota `POST /entidades/exemplo`, datas relativas a hoje) | Banco de exemplo pronto | Sempre há vencidos e mês corrente cheio; mesma API do resto |
+| Distribuição (Fase 7) | Release no GitHub por Actions numa tag `v*`; APK assinado com chave de teste | Build à mão; loja | Sem segredo no repositório; loja fora do escopo |
 | Slint segue? (Fase 1) | Sim: desktop, navegador e Android validados | Trocar de UI | O mesmo código rodou nas 3 plataformas contra o mesmo servidor |
 
 ---

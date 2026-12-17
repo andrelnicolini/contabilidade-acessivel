@@ -1,0 +1,20 @@
+# Testes e clippy em cada push e PR. Windows: é a plataforma do autor e evita as libs de sistema
+# (GTK do rfd, X11/Wayland do Slint) que o Linux pediria.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  testes:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets -- -D warnings

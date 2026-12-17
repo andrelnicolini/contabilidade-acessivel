@@ -229,8 +229,27 @@ pub async fn importar(
         _ => Err("o formato deve ser ofx ou csv".into()),
     }
     .map_err(ErroApi::Invalido)?;
+    let importadas = gravar_linhas(&mut tx, entidade, banco, &linhas).await?;
+    let dia = |d: Option<Date>| d.map(|d| d.to_string());
+    let resposta = json!({
+        "importadas": importadas, "repetidas": linhas.len() as u64 - importadas,
+        "de": dia(linhas.iter().map(|l| l.data).min()), "ate": dia(linhas.iter().map(|l| l.data).max()),
+    });
+    let dados = json!({ "formato": a.formato, "importadas": importadas, "repetidas": resposta["repetidas"] });
+    registrar(&mut tx, Some(entidade), Some(usuario.id), "importar", "extrato_linhas", banco, &dados).await?;
+    tx.commit().await?;
+    Ok(Json(resposta))
+}
+
+/// Grava as linhas no extrato do banco; as de chave já vista são ignoradas. Devolve quantas entraram.
+pub(crate) async fn gravar_linhas(
+    tx: &mut SqliteConnection,
+    entidade: i64,
+    banco: i64,
+    linhas: &[LinhaExtrato],
+) -> Resultado<u64> {
     let mut importadas = 0;
-    for l in &linhas {
+    for l in linhas {
         importadas += sqlx::query(
             "INSERT OR IGNORE INTO extrato_linhas (entidade_id, conta_bancaria_id, data, valor, descricao, chave)
              VALUES (?, ?, ?, ?, ?, ?)",
@@ -245,15 +264,7 @@ pub async fn importar(
         .await?
         .rows_affected();
     }
-    let dia = |d: Option<Date>| d.map(|d| d.to_string());
-    let resposta = json!({
-        "importadas": importadas, "repetidas": linhas.len() as u64 - importadas,
-        "de": dia(linhas.iter().map(|l| l.data).min()), "ate": dia(linhas.iter().map(|l| l.data).max()),
-    });
-    let dados = json!({ "formato": a.formato, "importadas": importadas, "repetidas": resposta["repetidas"] });
-    registrar(&mut tx, Some(entidade), Some(usuario.id), "importar", "extrato_linhas", banco, &dados).await?;
-    tx.commit().await?;
-    Ok(Json(resposta))
+    Ok(importadas)
 }
 
 #[derive(Deserialize)]

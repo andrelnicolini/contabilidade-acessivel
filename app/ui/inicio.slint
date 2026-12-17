@@ -23,6 +23,10 @@ export component TelaLogin inherits ScrollView {
     property <string> senha;
     Coluna {
         TextoGrande { text: root.primeiro ? "Primeiro acesso" : "Entrar"; }
+        if Estado.pode-escolher-servidor: Campo {
+            rotulo: "Servidor (ex.: 192.168.0.10:3000)";
+            LineEdit { text <=> Estado.servidor; }
+        }
         Campo {
             rotulo: "Login";
             LineEdit { text <=> root.login; }
@@ -76,6 +80,19 @@ export component TelaEntidades inherits ScrollView {
                 tocado => { Estado.escolher-entidade(e); }
                 Text { text: e.nome; font-size: 16px; color: Palette.foreground; horizontal-stretch: 1; }
                 Text { text: e.tipo == "empresa" ? "Empresa" : "Pessoa física"; color: Palette.foreground; }
+            }
+        }
+        if !Estado.tem-exemplo: VerticalLayout {
+            spacing: 6px;
+            Button {
+                text: "Criar dados de exemplo";
+                enabled: !Estado.ocupado;
+                clicked => { Estado.criar-exemplo(); }
+            }
+            Text {
+                text: "Cria \"Exemplo (demonstração)\" com alguns meses de contas, pagamentos e um extrato para conciliar. Os valores são inventados.";
+                wrap: word-wrap;
+                color: Palette.foreground;
             }
         }
         TextoGrande { text: "Nova"; font-size: 16px; }

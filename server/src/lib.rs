@@ -5,6 +5,7 @@ pub mod auditoria;
 mod auth;
 mod cadastros;
 mod entidades;
+mod exemplo;
 pub mod erro;
 mod extrato;
 pub mod lancamentos;
@@ -40,6 +41,19 @@ pub async fn conectar(url: &str) -> Result<SqlitePool, sqlx::Error> {
     Ok(pool)
 }
 
+/// Abre o banco e atende em `endereco` (ex.: "0.0.0.0:3000"), servindo a versão web de `pasta_web`.
+/// Usado pelo `server` e pelo app do PC, que liga o servidor sozinho.
+pub async fn servir(url_banco: &str, pasta_web: &std::path::Path, endereco: &str) -> std::io::Result<()> {
+    let db = conectar(url_banco)
+        .await
+        .map_err(|e| std::io::Error::other(format!("não consegui abrir o banco de dados ({url_banco}): {e}")))?;
+    let app = app(db).fallback_service(tower_http::services::ServeDir::new(pasta_web));
+    let ouvinte = tokio::net::TcpListener::bind(endereco)
+        .await
+        .map_err(|e| std::io::Error::other(format!("não consegui usar o endereço {endereco}: {e}")))?;
+    axum::serve(ouvinte, app).await
+}
+
 /// Extrato e backup chegam inteiros no corpo; o padrão do Axum (2 MB) é pouco para um ano de extrato.
 const ARQUIVO_MAXIMO: usize = 10 * 1024 * 1024;
 
@@ -54,6 +68,7 @@ pub fn app(db: SqlitePool) -> Router {
         .route("/usuarios", post(auth::criar_usuario))
         .route("/sessao", post(auth::entrar).delete(auth::sair))
         .route("/entidades", get(entidades::listar).post(entidades::criar))
+        .route("/entidades/exemplo", post(exemplo::criar))
         .route("/entidades/{id}/membros", post(entidades::incluir_membro))
         .route("/entidades/{id}/contas", get(c::listar_contas).post(c::criar_conta))
         .route("/entidades/{id}/contas/{codigo}", patch(c::alterar_conta))

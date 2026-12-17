@@ -1106,3 +1106,55 @@ async fn backup_com_conta_invalida_nao_importa_nada() {
     let (_, contas) = req(&app, "GET", &format!("/entidades/{e}/contas"), Some(&token), None).await;
     assert!(!contas.to_string().contains("Cartão"), "categoria criada não ficou");
 }
+
+// ---------- Fase 7: entidade de exemplo ----------
+
+/// "AAAA-MM" do mês passado, no fuso que o servidor usa para "hoje".
+fn mes_passado() -> String {
+    let hoje = server::erro::hoje();
+    let (ano, mes) = if u8::from(hoje.month()) == 1 { (hoje.year() - 1, 12) } else { (hoje.year(), u8::from(hoje.month()) - 1) };
+    format!("{ano}-{mes:02}")
+}
+
+#[tokio::test]
+async fn exemplo_cria_entidade_com_dados_balanceados() {
+    let (app, db, token) = logado().await;
+    let (s, v) = req(&app, "POST", "/entidades/exemplo", Some(&token), Some(json!({}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let e = v["id"].as_i64().unwrap();
+    assert_eq!(v["nome"], "Exemplo (demonstração)");
+
+    let (_, d) = req(&app, "GET", &format!("/entidades/{e}/dre"), Some(&token), None).await;
+    assert!(d["receitas"].as_i64().unwrap() > 0 && d["despesas"].as_i64().unwrap() > 0, "{d}");
+    let (_, a) = req(&app, "GET", &format!("/entidades/{e}/aging?tipo=pagar"), Some(&token), None).await;
+    let vencidos: i64 = a["faixas"].as_array().unwrap()[1..].iter().map(|f| f["total"].as_i64().unwrap()).sum();
+    assert!(vencidos > 0, "a luz do mês passado fica vencida: {a}");
+
+    let (_, bancos) = req(&app, "GET", &format!("/entidades/{e}/contas-bancarias"), Some(&token), None).await;
+    let b = bancos[0]["id"].as_i64().unwrap();
+    let uri = format!("/entidades/{e}/contas-bancarias/{b}/extrato?mes={}", mes_passado());
+    let (s, x) = req(&app, "GET", &uri, Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{x}");
+    assert_eq!(x["linhas"].as_array().unwrap().len(), 3, "{x}");
+    let sugestoes = |descricao: &str, tipo: &str| linha(&x, descricao)["sugestoes"][tipo].as_array().unwrap().len();
+    assert_eq!(sugestoes("PIX ENVIADO ALUGUEL", "lancamentos"), 1, "{x}");
+    assert_eq!(sugestoes("PAGTO CONTA ENERGIA", "titulos"), 1, "{x}");
+    assert_eq!(sugestoes("TARIFA PACOTE SERVICOS", "lancamentos") + sugestoes("TARIFA PACOTE SERVICOS", "titulos"), 0);
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn exemplo_so_uma_vez() {
+    let (app, _, token) = logado().await;
+    let (s, _) = req(&app, "POST", "/entidades/exemplo", Some(&token), Some(json!({}))).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, v) = req(&app, "POST", "/entidades/exemplo", Some(&token), Some(json!({}))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+}
+
+#[tokio::test]
+async fn exemplo_exige_login() {
+    let (app, _, _) = logado().await;
+    let (s, _) = req(&app, "POST", "/entidades/exemplo", None, Some(json!({}))).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}

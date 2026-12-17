@@ -109,9 +109,38 @@ pub fn valor_com_sinal(texto: &str) -> Option<i64> {
     }
 }
 
+/// Endereço digitado no login → `http://host:porta`. Aceita sem `http://`, sem porta (3000) e com `/` no fim.
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
+pub fn endereco_servidor(texto: &str) -> Option<String> {
+    let t = texto.trim();
+    if t.contains(char::is_whitespace) {
+        return None;
+    }
+    let (esquema, resto) = t.split_once("://").unwrap_or(("http", t));
+    let resto = resto.trim_end_matches('/');
+    if resto.is_empty() {
+        return None;
+    }
+    // porta: ":número" depois do último "]" (IPv6) ou no host comum
+    let host = resto.rsplit(']').next().unwrap_or(resto);
+    let porta = if host.contains(':') { "" } else { ":3000" };
+    Some(format!("{esquema}://{resto}{porta}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn endereco_do_servidor() {
+        assert_eq!(endereco_servidor("192.168.0.10").as_deref(), Some("http://192.168.0.10:3000"));
+        assert_eq!(endereco_servidor(" http://pc.tail1234.ts.net:3000/ ").as_deref(), Some("http://pc.tail1234.ts.net:3000"));
+        assert_eq!(endereco_servidor("https://x:8443").as_deref(), Some("https://x:8443"));
+        assert_eq!(endereco_servidor("100.64.0.1:3000").as_deref(), Some("http://100.64.0.1:3000"));
+        assert_eq!(endereco_servidor(""), None);
+        assert_eq!(endereco_servidor("a b"), None);
+        assert_eq!(endereco_servidor("http://"), None);
+    }
 
     #[test]
     fn arquivo_em_utf8_com_bom_e_em_latin1() {

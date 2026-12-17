@@ -52,6 +52,8 @@ export global Estado {
     in-out property <[Entidade]> entidades;
     callback escolher-entidade(Entidade);
     callback criar-entidade(string, bool); // nome, é empresa
+    callback criar-exemplo();
+    in-out property <bool> tem-exemplo;
     callback trocar-entidade();
 
     // listas e detalhe
@@ -186,6 +188,8 @@ export global Estado {
 
     // importar (só PC e navegador) e conciliação; os bancos e o banco escolhido valem nas duas
     in-out property <bool> pode-importar;
+    in-out property <bool> pode-escolher-servidor; // falso no navegador: o site já é o servidor
+    in-out property <string> servidor;
     in-out property <[string]> bancos-nomes;
     in-out property <int> banco-i;
     callback abrir-importar();

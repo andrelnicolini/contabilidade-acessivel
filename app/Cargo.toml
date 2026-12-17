@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 
 [dependencies]
@@ -18,6 +18,11 @@ web-sys = { version = "0.3", features = ["Window", "Storage"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rfd = "0.18.0"
 
+# só no PC: o app liga o servidor sozinho quando nenhum está rodando
+[target.'cfg(not(any(target_family = "wasm", target_os = "android")))'.dependencies]
+server = { path = "../server" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
 [build-dependencies]
 slint-build = "1.19"
 
@@ -29,7 +34,7 @@ name = "contas-a-pagar"
 path = "src/main.rs"
 
 [package.metadata.android]
-package = "dev.contasapagar.teste"
+package = "dev.contabilidadeacessivel.app"
 build_targets = ["aarch64-linux-android"]
 
 [package.metadata.android.sdk]
@@ -37,8 +42,21 @@ min_sdk_version = 26
 target_sdk_version = 35
 
 [package.metadata.android.application]
-label = "Contas a pagar"
+label = "Contabilidade acessível"
 uses_cleartext_traffic = true
 
 [[package.metadata.android.uses_permission]]
 name = "android.permission.INTERNET"
+
+# instalador Windows: cargo packager --release -p app
+[package.metadata.packager]
+product-name = "Contabilidade acessível"
+identifier = "dev.contabilidadeacessivel.app"
+description = "Contas a pagar e a receber com contabilidade de verdade por trás"
+authors = ["André Luiz Nicolini"]
+formats = ["nsis"]
+icons = ["icone.png"]
+out-dir = "../target/instalador"
+before-packaging-command = "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/empacotar.ps1"
+binaries = [{ path = "contas-a-pagar", main = true }, { path = "server", main = false }]
+resources = [{ src = "web", target = "web" }]
