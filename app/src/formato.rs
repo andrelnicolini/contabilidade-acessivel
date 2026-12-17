@@ -48,17 +48,6 @@ pub fn situacao(s: &str) -> &'static str {
     }
 }
 
-/// Código da próxima subconta de `pai`: maior filho direto + 1, comparando números ("5.1.10" vem depois de "5.1.9").
-pub fn proximo_codigo<'a>(pai: &str, codigos: impl IntoIterator<Item = &'a str>) -> String {
-    let prefixo = format!("{pai}.");
-    let maior = codigos
-        .into_iter()
-        .filter_map(|c| c.strip_prefix(&prefixo)?.parse::<u32>().ok())
-        .max()
-        .unwrap_or(0);
-    format!("{pai}.{}", maior + 1)
-}
-
 /// Faixa do aging da API → texto da tela.
 pub fn faixa(chave: &str) -> &'static str {
     match chave {
@@ -100,9 +89,42 @@ pub fn mes_atual() -> String {
     format!("{}-{}", &h[6..10], &h[3..5])
 }
 
+/// Bytes do arquivo escolhido → texto. Bancos brasileiros ainda mandam OFX e CSV em Latin-1.
+// shortcut: o que não é UTF-8 válido é lido como Latin-1 (Windows-1252 troca só 0x80–0x9F), trocar por encoding_rs se aparecer "€" ou aspas curvas erradas
+#[cfg_attr(target_os = "android", allow(dead_code))] // sem seletor de arquivos no Android
+pub fn texto_do_arquivo(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    match std::str::from_utf8(bytes) {
+        Ok(t) => t.to_string(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    }
+}
+
+/// "-150,00" → -15000: o saldo de abertura pode ser negativo (conta no cheque especial).
+pub fn valor_com_sinal(texto: &str) -> Option<i64> {
+    let t = texto.trim();
+    match t.strip_prefix('-') {
+        Some(resto) => Centavos::de_texto(resto).map(|c| -c.0),
+        None => Centavos::de_texto(t).map(|c| c.0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arquivo_em_utf8_com_bom_e_em_latin1() {
+        assert_eq!(texto_do_arquivo("\u{feff}Histórico".as_bytes()), "Histórico");
+        assert_eq!(texto_do_arquivo(b"Hist\xF3rico"), "Histórico");
+    }
+
+    #[test]
+    fn valor_negativo() {
+        assert_eq!(valor_com_sinal("-1.500,25"), Some(-150_025));
+        assert_eq!(valor_com_sinal("20"), Some(2_000));
+        assert_eq!(valor_com_sinal("x"), None);
+    }
 
     #[test]
     fn meses() {
@@ -133,15 +155,6 @@ mod tests {
         assert_eq!(valor(""), Some(0));
         assert_eq!(valor("30,5"), Some(3_050));
         assert_eq!(valor("abc"), None);
-    }
-
-    #[test]
-    fn proximo_codigo_de_subconta() {
-        assert_eq!(proximo_codigo("5.2", []), "5.2.1");
-        assert_eq!(proximo_codigo("5.1", ["5.1.1", "5.1.2", "5.1.6"]), "5.1.7");
-        assert_eq!(proximo_codigo("5.1", ["5.1.9", "5.1.10"]), "5.1.11");
-        // neto, outro pai e o próprio pai não contam
-        assert_eq!(proximo_codigo("5.1", ["5.1", "5.1.2", "5.1.2.1", "5.2.5", "5.10.9"]), "5.1.3");
     }
 
     #[test]

@@ -171,19 +171,19 @@ fn reconhecimento<'a>(t: &'a Titulo, data: Date, descricao: &'a str, valor: Cent
 
 #[derive(Deserialize)]
 pub struct NovoTitulo {
-    tipo: Tipo,
-    descricao: String,
-    contato_id: Option<i64>,
-    conta_resultado: String,
-    conta_titulo: Option<String>,
-    centro_custo_id: i64,
-    competencia: String,
-    vencimento: String,
-    valor: i64,
+    pub(crate) tipo: Tipo,
+    pub(crate) descricao: String,
+    pub(crate) contato_id: Option<i64>,
+    pub(crate) conta_resultado: String,
+    pub(crate) conta_titulo: Option<String>,
+    pub(crate) centro_custo_id: i64,
+    pub(crate) competencia: String,
+    pub(crate) vencimento: String,
+    pub(crate) valor: i64,
     #[serde(default)]
-    desconto_comercial: i64,
-    parcelas: Option<u32>,
-    recorrente_meses: Option<u32>,
+    pub(crate) desconto_comercial: i64,
+    pub(crate) parcelas: Option<u32>,
+    pub(crate) recorrente_meses: Option<u32>,
 }
 
 /// Avulso, parcelado (1 reconhecimento pelo total, N títulos) ou recorrente (N meses, cada um na sua competência).
@@ -194,6 +194,19 @@ pub async fn criar(
     Json(n): Json<NovoTitulo>,
 ) -> Resultado<(StatusCode, Json<Value>)> {
     exigir_membro(&db, entidade, usuario.id).await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let criados = criar_titulos(&mut tx, entidade, usuario.id, &n).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(criados)))
+}
+
+/// Cria dentro de uma transação já aberta (a migração do app antigo cria vários de uma vez).
+pub(crate) async fn criar_titulos(
+    tx: &mut SqliteConnection,
+    entidade: i64,
+    usuario: i64,
+    n: &NovoTitulo,
+) -> Resultado<Value> {
     let descricao = obrigatorio("descrição", &n.descricao)?;
     let competencia = data("competência", &n.competencia)?;
     let vencimento = data("vencimento", &n.vencimento)?;
@@ -220,7 +233,6 @@ pub async fn criar(
         (_, None) => return Err(ErroApi::Invalido("o parcelamento vai de 1 a 120 parcelas".into())),
     };
 
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(contato) = n.contato_id {
         let existe: Option<i64> =
             sqlx::query_scalar("SELECT 1 FROM contatos WHERE entidade_id = ? AND id = ? AND ativo = 1")
@@ -237,7 +249,7 @@ pub async fn criar(
             .fetch_optional(&mut *tx)
             .await?
             .ok_or_else(|| ErroApi::Invalido("escolha um centro de custo ativo desta entidade".into()))?;
-    let plano = carregar_plano(&mut tx, entidade).await?;
+    let plano = carregar_plano(&mut *tx, entidade).await?;
     let reconhecer = |data: Date, descricao: &str| {
         n.tipo.reconhecer(&plano, &Reconhecimento {
             data,
@@ -257,14 +269,14 @@ pub async fn criar(
         for i in 0..ocorrencias {
             let comp = somar_meses(competencia, i);
             let l = reconhecer(comp, &format!("{descricao} ({}/{ocorrencias})", i + 1))?;
-            let lid = gravar_lancamento(&mut tx, entidade, usuario.id, &l).await?;
+            let lid = gravar_lancamento(&mut *tx, entidade, usuario, &l).await?;
             lancamentos.push(lid);
             ocorrencias_criadas.push((comp, somar_meses(vencimento, i), l.total(), lid));
         }
     } else {
         let texto = if ocorrencias > 1 { format!("{descricao} ({ocorrencias}x)") } else { descricao.clone() };
         let l = reconhecer(competencia, &texto)?;
-        let lid = gravar_lancamento(&mut tx, entidade, usuario.id, &l).await?;
+        let lid = gravar_lancamento(&mut *tx, entidade, usuario, &l).await?;
         lancamentos.push(lid);
         for (i, valor) in dividir(l.total(), ocorrencias)?.into_iter().enumerate() {
             ocorrencias_criadas.push((competencia, somar_meses(vencimento, i as u32), valor, lid));
@@ -300,14 +312,13 @@ pub async fn criar(
             primeiro = Some(id);
             sqlx::query("UPDATE titulos SET grupo = id WHERE id = ?").bind(id).execute(&mut *tx).await?;
         }
-        relacionar(&mut tx, id, lid, "reconhecimento").await?;
+        relacionar(&mut *tx, id, lid, "reconhecimento").await?;
         let item = json!({ "id": id, "parcela": parcela, "competencia": comp.to_string(),
                            "vencimento": venc.to_string(), "valor": valor.0 });
-        registrar(&mut tx, Some(entidade), Some(usuario.id), "criar", "titulos", id, &item).await?;
+        registrar(&mut *tx, Some(entidade), Some(usuario), "criar", "titulos", id, &item).await?;
         titulos.push(item);
     }
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(json!({ "titulos": titulos, "lancamentos": lancamentos }))))
+    Ok(json!({ "titulos": titulos, "lancamentos": lancamentos }))
 }
 
 #[derive(Deserialize)]
@@ -511,11 +522,11 @@ pub async fn encargos(
 
 #[derive(Deserialize)]
 pub struct NovaBaixa {
-    data: String,
-    conta_pagamento: String,
-    principal: Option<i64>,
-    encargos: Option<i64>,
-    desconto: Option<i64>,
+    pub(crate) data: String,
+    pub(crate) conta_pagamento: String,
+    pub(crate) principal: Option<i64>,
+    pub(crate) encargos: Option<i64>,
+    pub(crate) desconto: Option<i64>,
 }
 
 /// Total ou parcial. Sem `encargos`, usa a sugestão de juros e multa do dia sobre o valor pago.
@@ -526,13 +537,26 @@ pub async fn baixar(
     Json(b): Json<NovaBaixa>,
 ) -> Resultado<(StatusCode, Json<Value>)> {
     exigir_membro(&db, entidade, usuario.id).await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let resposta = gravar_baixa(&mut tx, entidade, usuario.id, id, &b).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(resposta)))
+}
+
+/// Baixa dentro de uma transação já aberta (conciliação e migração reusam).
+pub(crate) async fn gravar_baixa(
+    tx: &mut SqliteConnection,
+    entidade: i64,
+    usuario: i64,
+    id: i64,
+    b: &NovaBaixa,
+) -> Resultado<Value> {
     let dia = data("data", &b.data)?;
     let conta = b.conta_pagamento.trim();
     if !["1.1.1", "1.1.2"].iter().any(|g| conta == *g || conta.starts_with(&format!("{g}."))) {
         return Err(ErroApi::Invalido(format!("pague ou receba por dinheiro (1.1.1) ou banco (1.1.2); {conta} não é")));
     }
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let t = buscar_titulo(&mut tx, entidade, id).await?;
+    let t = buscar_titulo(&mut *tx, entidade, id).await?;
     if t.cancelado {
         return Err(ErroApi::Invalido("este título está cancelado".into()));
     }
@@ -555,7 +579,7 @@ pub async fn baixar(
     if encargos < 0 || desconto < 0 || desconto > principal {
         return Err(ErroApi::Invalido("juros e desconto não podem ser negativos, e o desconto não passa do valor".into()));
     }
-    let plano = carregar_plano(&mut tx, entidade).await?;
+    let plano = carregar_plano(&mut *tx, entidade).await?;
     let l = t.tipo().baixar(&plano, &Baixa {
         data: dia,
         descricao: &t.descricao,
@@ -566,7 +590,7 @@ pub async fn baixar(
         desconto_financeiro: Centavos(desconto),
         centro_custo: &t.centro_custo,
     })?;
-    let lid = gravar_lancamento(&mut tx, entidade, usuario.id, &l).await?;
+    let lid = gravar_lancamento(&mut *tx, entidade, usuario, &l).await?;
     let baixa = sqlx::query(
         "INSERT INTO baixas (titulo_id, data, conta_pagamento, principal, encargos, desconto, lancamento_id)
          VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -581,12 +605,11 @@ pub async fn baixar(
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
-    relacionar(&mut tx, id, lid, "baixa").await?;
+    relacionar(&mut *tx, id, lid, "baixa").await?;
     let resposta = json!({ "id": baixa, "titulo_id": id, "lancamento_id": lid, "principal": principal,
                            "encargos": encargos, "desconto": desconto, "saldo_restante": t.saldo - principal });
-    registrar(&mut tx, Some(entidade), Some(usuario.id), "criar", "baixas", baixa, &resposta).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(resposta)))
+    registrar(&mut *tx, Some(entidade), Some(usuario), "criar", "baixas", baixa, &resposta).await?;
+    Ok(resposta)
 }
 
 /// Lançamento inverso da baixa; o título volta a ter saldo.

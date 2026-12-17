@@ -108,6 +108,16 @@ export component TelaMais inherits ScrollView {
                 Text { text: "›"; font-size: 18px; color: Palette.foreground; }
             }
         }
+        if Estado.pode-importar: LinhaTocavel {
+            tocado => { Estado.abrir-importar(); }
+            Text { text: "Importar extrato ou backup"; font-size: 16px; color: Palette.foreground; horizontal-stretch: 1; }
+            Text { text: "›"; font-size: 18px; color: Palette.foreground; }
+        }
+        if Estado.pode-importar: LinhaTocavel {
+            tocado => { Estado.abrir-conciliacao(); }
+            Text { text: "Conciliação bancária"; font-size: 16px; color: Palette.foreground; horizontal-stretch: 1; }
+            Text { text: "›"; font-size: 18px; color: Palette.foreground; }
+        }
         LinhaTocavel {
             tocado => { Estado.abrir-glossario(); }
             Text { text: "Glossário"; font-size: 16px; color: Palette.foreground; horizontal-stretch: 1; }

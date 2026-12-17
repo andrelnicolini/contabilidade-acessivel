@@ -39,7 +39,8 @@ pub fn texto(tela: &str) -> &'static str {
         "razonete" => "Cada lançamento tira de uma conta e põe em outra. Débito (esquerda) mostra para onde o dinheiro foi; \
                        crédito (direita), de onde ele veio. Os dois lados sempre somam igual.",
         "mais" => "Cadastros usados nos formulários: fornecedores e clientes, contas bancárias, categorias e centros de custo. \
-                   Cadastre uma vez e escolha na lista depois.",
+                   Cadastre uma vez e escolha na lista depois. No computador, também dá para importar o extrato do banco \
+                   e conferir com o app (conciliação).",
         "contabilidade" => "Os relatórios da contabilidade: o resultado do mês (DRE), por onde o dinheiro entrou e saiu (fluxo \
                             de caixa), quanto há em cada conta (balancete) e o que está atrasado (vencidos).",
         "balancete" => "Quanto há em cada conta até a data escolhida. Os grupos somam as contas de baixo. Débitos e créditos \
@@ -59,6 +60,16 @@ pub fn texto(tela: &str) -> &'static str {
         "editar-titulo" => "Mudar descrição ou vencimento não mexe na contabilidade. Mudar o valor cria um lançamento de \
                             ajuste pela diferença; o lançamento original fica como está.",
         "glossario" => "Os termos da contabilidade em poucas palavras.",
+        "importar" => "Traga o extrato do banco (arquivo OFX ou CSV, baixado no site ou app do banco) para conferir com o que \
+                       está no app. O backup do app antigo traz as contas, os pagamentos e os fornecedores de uma vez.",
+        "colunas-csv" => "Cada banco monta o CSV de um jeito. Diga em qual coluna está a data, a descrição e o valor; o app \
+                          já tentou adivinhar pelos nomes. Valor negativo é dinheiro que saiu.",
+        "conciliacao" => "Conciliar é conferir o extrato do banco com o app, linha por linha. Pendente ainda não foi conferida; \
+                          toque nela para ligar a um lançamento, pagar uma conta em aberto ou lançar. Quando tudo estiver \
+                          conferido, o saldo do app bate com o do banco.",
+        "linha-extrato" => "\"Ligar\" usa um lançamento que já está no app. \"Dar baixa\" paga ou recebe uma conta em aberto \
+                            com o valor e a data do banco. \"Lançar\" registra direto numa conta, como uma tarifa. \
+                            \"Ignorar\" tira a linha da conferência.",
         _ => "Use o \"Voltar\" e as abas para navegar. O glossário explica os termos da contabilidade.",
     }
 }
@@ -89,6 +100,10 @@ pub const GLOSSARIO: &[(&str, &str)] = &[
     ("Desconto", "O que se paga a menos. Desconto por pagar antes entra como receita financeira."),
     ("Estorno", "Desfazer um lançamento com outro igual ao contrário; o original fica no histórico."),
     ("Vencidos (aging)", "Contas em aberto agrupadas por tempo de atraso."),
+    ("Extrato", "A lista do banco com cada entrada e saída da conta, com data e valor."),
+    ("OFX", "Formato de arquivo de extrato que quase todo banco oferece para baixar; o app lê sem precisar de ajuste."),
+    ("Conciliação", "Conferir o extrato do banco com o que foi lançado no app, para achar o que falta ou o que está errado."),
+    ("Saldo de abertura", "Quanto havia na conta bancária antes de começar a usar o app. Entra contra o patrimônio."),
 ];
 
 #[cfg(test)]
@@ -101,6 +116,7 @@ mod tests {
         for tela in [
             "login", "entidades", "inicio", "lista", "detalhe", "novo", "baixa", "razonete", "mais", "contabilidade",
             "balancete", "razao", "vencidos", "dre", "fluxo", "cadastros", "cadastro", "editar-titulo", "glossario",
+            "importar", "colunas-csv", "conciliacao", "linha-extrato",
         ] {
             assert_ne!(texto(tela), generico, "{tela} sem ajuda");
         }

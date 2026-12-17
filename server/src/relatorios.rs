@@ -243,11 +243,11 @@ fn resultado(movimentos: &[(String, i64, i64)]) -> (i64, i64) {
 
 #[derive(Deserialize)]
 pub struct Mes {
-    mes: Option<String>,
+    pub(crate) mes: Option<String>,
 }
 
 /// Primeiro e último dia do mês AAAA-MM (padrão: mês de hoje).
-fn periodo(mes: Option<&str>) -> Resultado<(Date, Date)> {
+pub(crate) fn periodo(mes: Option<&str>) -> Resultado<(Date, Date)> {
     let inicio = match mes {
         Some(m) => data("mês", &format!("{}-01", m.trim()))
             .map_err(|_| ErroApi::Invalido("mês inválido: use AAAA-MM".into()))?,

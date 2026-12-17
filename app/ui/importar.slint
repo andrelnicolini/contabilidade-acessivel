@@ -1,0 +1,208 @@
+import { Button, LineEdit, ComboBox, CheckBox, ScrollView, Palette } from "std-widgets.slint";
+import { Estado } from "estado.slint";
+import { Campo, TextoGrande, Cabecalho, Separador, LinhaTocavel } from "comum.slint";
+import { Par, SeletorMes } from "contabilidade.slint";
+
+component Nota inherits Text {
+    font-size: 12px;
+    wrap: word-wrap;
+    color: Palette.foreground;
+}
+
+export component TelaImportar inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+        Cabecalho { titulo: "Importar"; }
+        Text { text: "Extrato do banco"; font-weight: 600; color: Palette.foreground; }
+        if Estado.bancos-nomes.length == 0: Nota { text: "Cadastre antes uma conta bancária em Mais › Contas bancárias."; }
+        if Estado.bancos-nomes.length > 0: Campo {
+            rotulo: "Conta bancária";
+            ComboBox { model: Estado.bancos-nomes; current-index <=> Estado.banco-i; }
+        }
+        Button {
+            text: "Escolher arquivo OFX ou CSV";
+            enabled: !Estado.ocupado && Estado.bancos-nomes.length > 0;
+            clicked => { Estado.escolher-extrato(); }
+        }
+        Nota { text: "Linhas que já estavam no app não entram de novo. Depois, use a conciliação para conferir cada uma."; }
+        Separador { }
+        Text { text: "Backup do app antigo"; font-weight: 600; color: Palette.foreground; }
+        Campo {
+            rotulo: "As contas já pagas saíram de";
+            ComboBox { model: Estado.contas-pagamento; current-index <=> Estado.conta-pagamento-i; }
+        }
+        Button {
+            text: "Escolher arquivo .json";
+            enabled: !Estado.ocupado;
+            clicked => { Estado.escolher-backup(); }
+        }
+        Nota { text: "O arquivo do \"Salvar tudo\" do app antigo. Contas, pagamentos, fornecedores e categorias entram de uma vez; se algo der errado, nada entra. Importar de novo só traz as contas novas."; }
+        if Estado.importar-resultado != "": Rectangle {
+            background: #2e7d32;
+            border-radius: 6px;
+            HorizontalLayout {
+                padding: 10px;
+                Text { text: Estado.importar-resultado; color: white; wrap: word-wrap; }
+            }
+        }
+        if Estado.importar-resultado != "" && Estado.importou-extrato: Button {
+            text: "Conciliar agora";
+            primary: true;
+            clicked => { Estado.conciliar-importado(); }
+        }
+    }
+}
+
+export component TelaColunasCsv inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+        Cabecalho { titulo: "Colunas do CSV"; }
+        Nota { text: "As primeiras linhas do arquivo:"; }
+        for l in Estado.csv-exemplo: Text { text: l; font-size: 12px; wrap: word-wrap; color: Palette.foreground; }
+        Separador { }
+        Campo {
+            rotulo: "Data";
+            ComboBox { model: Estado.csv-colunas; current-index <=> Estado.csv-data-i; }
+        }
+        Campo {
+            rotulo: "Descrição";
+            ComboBox { model: Estado.csv-colunas; current-index <=> Estado.csv-descricao-i; }
+        }
+        Campo {
+            rotulo: "Valor (negativo é saída)";
+            ComboBox { model: Estado.csv-colunas; current-index <=> Estado.csv-valor-i; }
+        }
+        CheckBox { text: "A primeira linha é o cabeçalho (nomes das colunas)"; checked <=> Estado.csv-cabecalho; }
+        Button {
+            text: "Importar";
+            primary: true;
+            enabled: !Estado.ocupado;
+            clicked => { Estado.importar-csv(); }
+        }
+    }
+}
+
+// Situação da linha: cor com texto branco, legível nos dois temas.
+component SeloLinha inherits Rectangle {
+    in property <string> situacao;
+    border-radius: 4px;
+    background: situacao == "conciliada" ? #2e7d32 : situacao == "ignorada" ? #616161 : #e65100;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 2px;
+        padding-bottom: 2px;
+        Text {
+            text: root.situacao == "conciliada" ? "conferida" : root.situacao == "ignorada" ? "ignorada" : "pendente";
+            color: white;
+            font-size: 12px;
+        }
+    }
+}
+
+export component TelaConciliacao inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        Cabecalho { titulo: "Conciliação"; }
+        Campo {
+            rotulo: "Conta bancária";
+            ComboBox {
+                model: Estado.bancos-nomes;
+                current-index <=> Estado.banco-i;
+                selected => { Estado.trocar-banco-conciliacao(); }
+            }
+        }
+        SeletorMes { nome: Estado.conc-mes-nome; mudar(n) => { Estado.mudar-mes-conciliacao(n); } }
+        Par { rotulo: "Saldo no app em " + Estado.conc-saldo-data; valor: Estado.conc-saldo-app; forte: true; }
+        Par { rotulo: "Soma do extrato no mês"; valor: Estado.conc-soma; }
+        Separador { }
+        if Estado.conc-linhas.length == 0 && !Estado.ocupado: Nota {
+            text: "Nenhuma linha de extrato neste mês. Importe o extrato em Mais › Importar.";
+        }
+        for l[i] in Estado.conc-linhas: LinhaTocavel {
+            tocado => { Estado.abrir-linha(i); }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: l.data + "  " + l.descricao; color: Palette.foreground; wrap: word-wrap; }
+                if l.situacao == "pendente" && l.sugestoes > 0: Nota {
+                    text: l.sugestoes == 1 ? "1 sugestão" : l.sugestoes + " sugestões";
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text { text: l.valor; color: Palette.foreground; horizontal-alignment: right; }
+                SeloLinha { situacao: l.situacao; }
+            }
+        }
+    }
+}
+
+export component TelaLinhaExtrato inherits ScrollView {
+    content-width: self.visible-width; // sem rolagem lateral: o conteúdo cabe na largura visível
+    property <bool> pendente: Estado.conc-linha.situacao == "pendente";
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+        Cabecalho { titulo: "Linha do extrato"; }
+        Par { rotulo: Estado.conc-linha.data + "  " + Estado.conc-linha.descricao; valor: Estado.conc-linha.valor; forte: true; }
+        if !root.pendente: Text {
+            text: Estado.conc-linha.situacao == "conciliada"
+                ? "Conferida: esta linha está ligada a um lançamento do app."
+                : "Ignorada: esta linha não entra na conferência.";
+            wrap: word-wrap;
+            color: Palette.foreground;
+        }
+        if !root.pendente: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if Estado.conc-linha.lancamento > 0: Button {
+                text: "Ver lançamento";
+                clicked => { Estado.ver-lancamento(Estado.conc-linha.lancamento); }
+            }
+            Button { text: "Desfazer"; enabled: !Estado.ocupado; clicked => { Estado.desfazer-linha(); } }
+        }
+        if !root.pendente && Estado.conc-linha.lancamento > 0: Nota {
+            text: "Desfazer só solta a linha do lançamento; o lançamento continua no app. Para apagá-lo, estorne.";
+        }
+        if root.pendente && Estado.conc-sugestoes.length > 0: Text { text: "Sugestões"; font-weight: 600; color: Palette.foreground; }
+        if root.pendente: VerticalLayout {
+            for x[i] in Estado.conc-sugestoes: HorizontalLayout {
+                spacing: 8px;
+                padding-bottom: 6px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: x.texto; color: Palette.foreground; wrap: word-wrap; }
+                    Nota { text: x.detalhe; }
+                }
+                Button { text: x.acao; enabled: !Estado.ocupado; clicked => { Estado.usar-sugestao(i); } }
+            }
+        }
+        if root.pendente: Separador { }
+        if root.pendente: Text { text: "Lançar a partir desta linha"; font-weight: 600; color: Palette.foreground; }
+        if root.pendente: Campo {
+            rotulo: "Conta (para onde foi ou de onde veio o dinheiro)";
+            ComboBox { model: Estado.conc-contas; current-index <=> Estado.conc-conta-i; }
+        }
+        if root.pendente: Campo {
+            rotulo: "Histórico";
+            LineEdit { text <=> Estado.conc-historico; }
+        }
+        if root.pendente: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button { text: "Lançar"; primary: true; enabled: !Estado.ocupado; clicked => { Estado.lancar-linha(); } }
+            Button { text: "Ignorar"; enabled: !Estado.ocupado; clicked => { Estado.ignorar-linha(); } }
+        }
+    }
+}

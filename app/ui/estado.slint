@@ -25,10 +25,17 @@ export struct Campos { nome: string, documento: string, email: string, telefone:
 export struct Indicador { titulo: string, valor: string, detalhe: string, alerta: bool, acao: string }
 export struct ValorNomeado { nome: string, valor: string }
 export struct Termo { nome: string, texto: string }
+export struct LinhaExtrato {
+    data: string, descricao: string, valor: string,
+    situacao: string, // pendente, conciliada, ignorada
+    sugestoes: int, lancamento: int,
+}
+export struct Sugestao { acao: string, texto: string, detalhe: string }
 
 export global Estado {
     // navegação: carregando, login, entidades, inicio, lista, detalhe, novo, baixa, razonete, mais,
-    // contabilidade, dre, fluxo, balancete, razao, vencidos, cadastros, cadastro, editar-titulo, glossario
+    // contabilidade, dre, fluxo, balancete, razao, vencidos, cadastros, cadastro, editar-titulo, glossario,
+    // importar, colunas-csv, conciliacao, linha-extrato
     in-out property <string> tela: "carregando";
     in-out property <string> aba: "inicio";
     in-out property <string> erro;
@@ -176,4 +183,45 @@ export global Estado {
     callback abrir-ajuda();
     in-out property <[Termo]> glossario;
     callback abrir-glossario();
+
+    // importar (só PC e navegador) e conciliação; os bancos e o banco escolhido valem nas duas
+    in-out property <bool> pode-importar;
+    in-out property <[string]> bancos-nomes;
+    in-out property <int> banco-i;
+    callback abrir-importar();
+    callback escolher-extrato();
+    callback escolher-backup();
+    in-out property <string> importar-resultado;
+    in-out property <bool> importou-extrato;
+    callback conciliar-importado();
+    in-out property <[string]> csv-colunas;
+    in-out property <[string]> csv-exemplo;
+    in-out property <int> csv-data-i;
+    in-out property <int> csv-descricao-i;
+    in-out property <int> csv-valor-i;
+    in-out property <bool> csv-cabecalho;
+    callback importar-csv();
+
+    callback abrir-conciliacao();
+    callback mudar-mes-conciliacao(int);
+    callback trocar-banco-conciliacao();
+    in-out property <string> conc-mes-nome;
+    in-out property <string> conc-saldo-app;
+    in-out property <string> conc-saldo-data;
+    in-out property <string> conc-soma;
+    in-out property <[LinhaExtrato]> conc-linhas;
+    callback abrir-linha(int);
+    in-out property <LinhaExtrato> conc-linha;
+    in-out property <[Sugestao]> conc-sugestoes;
+    callback usar-sugestao(int);
+    in-out property <[string]> conc-contas;
+    in-out property <int> conc-conta-i;
+    in-out property <string> conc-historico;
+    callback lancar-linha();
+    callback ignorar-linha();
+    callback desfazer-linha();
+
+    // saldo de abertura, no editar conta bancária
+    in-out property <bool> cad-saldo-abertura; // já lançado
+    callback gravar-saldo-abertura(string, string); // data, valor
 }

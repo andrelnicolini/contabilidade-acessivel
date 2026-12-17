@@ -13,8 +13,10 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 mod ajuda;
 mod api;
 mod cadastros;
+mod conciliacao;
 mod contabilidade;
 mod formato;
+mod importar;
 mod inicio;
 mod sessao;
 
@@ -45,6 +47,14 @@ struct Local {
     dre_de: String,    // período do DRE, para o razão de uma conta dele
     dre_ate: String,
     fluxo_mes: String,
+    bancos_ids: Vec<i64>,        // posição da lista de bancos de Importar e Conciliação → id
+    csv_banco: i64,              // CSV à espera do mapeamento de colunas
+    csv_conteudo: String,
+    conc_mes: String,            // AAAA-MM na conciliação
+    conc: Value,                 // extrato do mês aberto
+    conc_linha_id: i64,          // linha aberta no painel
+    conc_sugestoes: Vec<Value>,  // corpo da conciliação de cada sugestão
+    conc_contas: Vec<String>,    // códigos da lista "lançar em"
 }
 
 thread_local! {
@@ -366,7 +376,8 @@ fn voltar() {
         Some("dre") => contabilidade::carregar_dre(),
         Some("fluxo") => contabilidade::carregar_fluxo(),
         Some("inicio") => inicio::carregar(),
-        Some(t @ ("contabilidade" | "mais" | "glossario")) => ir(t),
+        Some("conciliacao") => conciliacao::carregar(),
+        Some(t @ ("contabilidade" | "mais" | "glossario" | "importar" | "linha-extrato")) => ir(t),
         _ => abrir_aba(aba),
     }
 }
@@ -620,6 +631,8 @@ fn ligar(e: Estado) {
     cadastros::ligar(&e);
     inicio::ligar(&e);
     ajuda::ligar(&e);
+    importar::ligar(&e);
+    conciliacao::ligar(&e);
 }
 
 #[cfg_attr(target_family = "wasm", wasm_bindgen(start))]

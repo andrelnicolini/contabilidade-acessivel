@@ -64,6 +64,8 @@ export component TelaEditarCadastro inherits ScrollView {
     property <string> email: c.email;
     property <string> telefone: c.telefone;
     property <string> pix: c.pix;
+    property <string> abertura-data;
+    property <string> abertura-valor;
     VerticalLayout {
         padding: 12px;
         spacing: 10px;
@@ -114,6 +116,34 @@ export component TelaEditarCadastro inherits ScrollView {
             font-size: 12px;
             wrap: word-wrap;
             color: Palette.foreground;
+        }
+        if !Estado.cad-novo && Estado.cad-tipo == "contas-bancarias": VerticalLayout {
+            spacing: 8px;
+            Text { text: "Saldo de abertura"; font-weight: 600; color: Palette.foreground; }
+            if Estado.cad-saldo-abertura: Text {
+                text: "Já lançado. Ele aparece no razão desta conta como o primeiro movimento.";
+                wrap: word-wrap;
+                color: Palette.foreground;
+            }
+            if !Estado.cad-saldo-abertura: Text {
+                text: "Quanto havia na conta antes do primeiro movimento registrado no app. Use valor negativo se a conta estava no vermelho.";
+                font-size: 12px;
+                wrap: word-wrap;
+                color: Palette.foreground;
+            }
+            if !Estado.cad-saldo-abertura: Campo {
+                rotulo: "Data (dd/mm/aaaa)";
+                LineEdit { text <=> root.abertura-data; }
+            }
+            if !Estado.cad-saldo-abertura: Campo {
+                rotulo: "Valor (R$)";
+                LineEdit { text <=> root.abertura-valor; }
+            }
+            if !Estado.cad-saldo-abertura: Button {
+                text: "Lançar saldo de abertura";
+                enabled: !Estado.ocupado;
+                clicked => { Estado.gravar-saldo-abertura(root.abertura-data, root.abertura-valor); }
+            }
         }
     }
 }

@@ -147,7 +147,7 @@ Login → tela inicial (a pagar esta semana, saldo, resultado do mês) → "Nova
 | 4B | Telas do fluxo do MVP | Telas Slint: login lembrado, entidade, listas a pagar/receber, nova conta (avulsa/parcelada/mensal), baixa, razonete; navegação adaptativa; correções visuais da Fase 1 | complete | - | 4A | [fase-4b-telas-mvp.plan.md](../plans/fase-4b-telas-mvp.plan.md) |
 | 4C | Telas de contabilidade e cadastros | Razão, balancete, aging, cadastros completos (editar/inativar), ajuste de valor | complete | - | 4B | [fase-4c-telas-contabilidade-cadastros.plan.md](../plans/fase-4c-telas-contabilidade-cadastros.plan.md) |
 | 5 | Relatórios + BI + ajuda | DRE, fluxo de caixa realizado, tela inicial com indicadores, "?" e glossário | complete | with 6 | 4 | [fase-5-relatorios-bi-ajuda.plan.md](../plans/fase-5-relatorios-bi-ajuda.plan.md) |
-| 6 | Conciliação + migração | Importação OFX/CSV e conciliação; importar o backup JSON do app atual | pending | with 5 | 4 | - |
+| 6 | Conciliação + migração | Importação OFX/CSV e conciliação; importar o backup JSON do app atual | complete | with 5 | 4 | [fase-6-conciliacao-migracao.plan.md](../plans/fase-6-conciliacao-migracao.plan.md) |
 | 7 | Empacotar para portfólio | Instalador Windows, APK, build web, README com prints e guia do Tailscale | pending | - | 5, 6 | - |
 
 ### Phase Details
@@ -227,6 +227,11 @@ As Fases 2 e 3 só dependem da estrutura da Fase 1 e não tocam os mesmos arquiv
 | Bancos no plano (Fase 3) | Subconta automática 1.1.2.NNN por conta bancária | Conta única | Saldo por banco e conciliação (Fase 6) |
 | Exclusão (Fase 3) | Inativar; lançamentos e auditoria imutáveis (correção por estorno) | Apagar | Não quebrar histórico nem a trilha de auditoria |
 | Nome do crate de regras | `contabil` | `core` | `core` colide com o crate base do Rust |
+| Conciliação (Fase 6) | Linha sem par é lançada dali: baixa de título sugerido ou lançamento avulso; ou ignorada | Só ligar a baixas existentes | Fecha o extrato sem trocar de tela |
+| Saldo inicial (Fase 6) | Saldo de abertura por banco: D 1.1.2.NNN / C 3.1 | Sem saldo inicial | Saldo do app comparável ao do extrato |
+| Migração (Fase 6) | "Cartão"/"Empréstimo" viram despesa 5.1.x; baixas antigas saem de uma conta escolhida na importação | Mapear categoria a categoria; sempre Dinheiro | Sem redigitar; o app antigo não tem o detalhe |
+| Arquivos (Fase 6) | Seletor do sistema (`rfd`) no desktop e no navegador; sem importação no celular | Colar texto | Importar é tarefa de mesa, uma vez por mês |
+| Sugestão de par (Fase 6) | Mesmo banco, valor exato, até 5 dias | Mesmo dia | Compensação de boleto e fins de semana |
 | Slint segue? (Fase 1) | Sim: desktop, navegador e Android validados | Trocar de UI | O mesmo código rodou nas 3 plataformas contra o mesmo servidor |
 
 ---

@@ -6,7 +6,9 @@ mod auth;
 mod cadastros;
 mod entidades;
 pub mod erro;
+mod extrato;
 pub mod lancamentos;
+mod migracao;
 mod relatorios;
 mod titulos;
 
@@ -14,6 +16,7 @@ use std::str::FromStr;
 
 use axum::{
     Router,
+    extract::DefaultBodyLimit,
     routing::{get, patch, post},
 };
 use sqlx::SqlitePool;
@@ -36,6 +39,9 @@ pub async fn conectar(url: &str) -> Result<SqlitePool, sqlx::Error> {
     sqlx::migrate!("./migrations").run(&pool).await?;
     Ok(pool)
 }
+
+/// Extrato e backup chegam inteiros no corpo; o padrão do Axum (2 MB) é pouco para um ano de extrato.
+const ARQUIVO_MAXIMO: usize = 10 * 1024 * 1024;
 
 async fn saude() -> String {
     format!("ok (v{})", env!("CARGO_PKG_VERSION"))
@@ -71,5 +77,14 @@ pub fn app(db: SqlitePool) -> Router {
         .route("/entidades/{id}/dre", get(relatorios::dre))
         .route("/entidades/{id}/fluxo-caixa", get(relatorios::fluxo_caixa))
         .route("/entidades/{id}/resumo", get(relatorios::resumo))
+        .route("/entidades/{id}/contas-bancarias/{item}/saldo-abertura", post(c::saldo_abertura))
+        .route(
+            "/entidades/{id}/contas-bancarias/{item}/extrato",
+            get(extrato::listar).post(extrato::importar).layer(DefaultBodyLimit::max(ARQUIVO_MAXIMO)),
+        )
+        .route("/entidades/{id}/extrato/previa", post(extrato::previa).layer(DefaultBodyLimit::max(ARQUIVO_MAXIMO)))
+        .route("/entidades/{id}/extrato/{item}/conciliacao", post(extrato::conciliar))
+        .route("/entidades/{id}/extrato/{item}/desfazer", post(extrato::desfazer))
+        .route("/entidades/{id}/importacao-antiga", post(migracao::importar).layer(DefaultBodyLimit::max(ARQUIVO_MAXIMO)))
         .with_state(db)
 }
