@@ -3,7 +3,7 @@ import { Estado } from "estado.slint";
 import { Campo, TextoGrande, Cabecalho, Separador, LinhaTocavel } from "comum.slint";
 
 // Linha "rótulo ............ valor".
-component Par inherits HorizontalLayout {
+export component Par inherits HorizontalLayout {
     in property <string> rotulo;
     in property <string> valor;
     in property <bool> forte;
@@ -30,7 +30,7 @@ component FiltroData inherits HorizontalLayout {
 }
 
 // "←  dezembro de 2026  →"
-component SeletorMes inherits HorizontalLayout {
+export component SeletorMes inherits HorizontalLayout {
     in property <string> nome;
     callback mudar(int);
     spacing: 8px;

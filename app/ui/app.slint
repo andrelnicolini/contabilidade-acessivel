@@ -7,6 +7,7 @@ import { TelaRazonete } from "razonete.slint";
 import { TelaContabilidade, TelaBalancete, TelaRazao, TelaVencidos, TelaDre, TelaFluxo } from "contabilidade.slint";
 import { PainelAjuda, TelaGlossario } from "ajuda.slint";
 import { TelaCadastros, TelaEditarCadastro, TelaEditarTitulo } from "cadastros.slint";
+import { TelaImportar, TelaColunasCsv, TelaConciliacao, TelaLinhaExtrato } from "importar.slint";
 
 export { Estado }
 
@@ -130,6 +131,10 @@ export component Principal inherits Window {
                 if Estado.tela == "dre": TelaDre { }
                 if Estado.tela == "fluxo": TelaFluxo { }
                 if Estado.tela == "glossario": TelaGlossario { }
+                if Estado.tela == "importar": TelaImportar { }
+                if Estado.tela == "colunas-csv": TelaColunasCsv { }
+                if Estado.tela == "conciliacao": TelaConciliacao { }
+                if Estado.tela == "linha-extrato": TelaLinhaExtrato { }
             }
         }
 

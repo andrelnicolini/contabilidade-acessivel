@@ -177,6 +177,14 @@ async fn nao_membro_recebe_404_em_todas_as_rotas() {
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (s, _) = req(&app, "PATCH", &format!("/entidades/{e}/contas/1.1.1"), Some(&bia), Some(json!({ "nome": "X" }))).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    let (b, _) = banco(&app, &token, e).await;
+    let (s, _) = req(&app, "GET", &format!("/entidades/{e}/contas-bancarias/{b}/extrato"), Some(&bia), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = req(&app, "POST", &format!("/entidades/{e}/extrato/previa"), Some(&bia), Some(json!({ "conteudo": "a;b" }))).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let corpo = json!({ "backup": { "bills": [] }, "conta_pagamento": "1.1.1" });
+    let (s, _) = req(&app, "POST", &format!("/entidades/{e}/importacao-antiga"), Some(&bia), Some(corpo)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -781,4 +789,320 @@ async fn resumo_da_tela_inicial() {
     assert_eq!(r["receber"]["total"], 0);
     assert_eq!(r["resultado_mes"], -65_000);
     assert_eq!(r["saldo_disponivel"], 0);
+}
+
+// ---------- Fase 6: extrato, conciliação, saldo de abertura e migração ----------
+
+/// Conta bancária "Nubank": (id, subconta 1.1.2.NNN).
+async fn banco(app: &Router, token: &str, e: i64) -> (i64, String) {
+    let (s, v) = req(app, "POST", &format!("/entidades/{e}/contas-bancarias"), Some(token), Some(json!({ "nome": "Nubank" }))).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    (v["id"].as_i64().unwrap(), v["conta_codigo"].as_str().unwrap().to_string())
+}
+
+const OFX_EXEMPLO: &str = "OFXHEADER:100\n<OFX><BANKTRANLIST>\n\
+    <STMTTRN><DTPOSTED>20261205<TRNAMT>-150.00<FITID>A1<MEMO>PIX LUZ\n\
+    <STMTTRN><DTPOSTED>20261206<TRNAMT>-29,90<FITID>A2<MEMO>TARIFA\n\
+    <STMTTRN><DTPOSTED>20261210<TRNAMT>3000.00<FITID>A3<MEMO>SALARIO\n\
+    </BANKTRANLIST></OFX>";
+
+async fn importar_ofx(app: &Router, token: &str, e: i64, b: i64) -> Value {
+    let corpo = json!({ "formato": "ofx", "conteudo": OFX_EXEMPLO });
+    let (s, v) = req(app, "POST", &format!("/entidades/{e}/contas-bancarias/{b}/extrato"), Some(token), Some(corpo)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+async fn extrato_dezembro(app: &Router, token: &str, e: i64, b: i64) -> Value {
+    let (s, v) = req(app, "GET", &format!("/entidades/{e}/contas-bancarias/{b}/extrato?mes=2026-12"), Some(token), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+fn linha<'a>(extrato: &'a Value, descricao: &str) -> &'a Value {
+    extrato["linhas"].as_array().unwrap().iter().find(|l| l["descricao"] == descricao).unwrap()
+}
+
+async fn conciliar(app: &Router, token: &str, e: i64, linha: &Value, corpo: Value) -> (StatusCode, Value) {
+    let id = linha["id"].as_i64().unwrap();
+    req(app, "POST", &format!("/entidades/{e}/extrato/{id}/conciliacao"), Some(token), Some(corpo)).await
+}
+
+/// Conta de luz de R$ 150 com vencimento em 04/12/2026.
+async fn luz_de_dezembro(app: &Router, token: &str, e: i64) -> i64 {
+    titulo_criado(app, token, e, json!({ "competencia": "2026-12-01", "vencimento": "2026-12-04", "valor": 15_000 })).await
+}
+
+#[tokio::test]
+async fn ofx_importado_duas_vezes_nao_duplica() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (b, _) = banco(&app, &token, e).await;
+    let v = importar_ofx(&app, &token, e, b).await;
+    assert_eq!((v["importadas"].clone(), v["de"].clone(), v["ate"].clone()), (json!(3), json!("2026-12-05"), json!("2026-12-10")));
+    let v = importar_ofx(&app, &token, e, b).await;
+    assert_eq!((v["importadas"].clone(), v["repetidas"].clone()), (json!(0), json!(3)));
+    let x = extrato_dezembro(&app, &token, e, b).await;
+    assert_eq!(x["linhas"].as_array().unwrap().len(), 3);
+    assert_eq!(x["soma_extrato"], 300_000 - 15_000 - 2_990);
+    assert_eq!(x["saldo_app"], 0);
+    assert_eq!(linha(&x, "TARIFA")["situacao"], "pendente");
+}
+
+#[tokio::test]
+async fn csv_importado_com_colunas_e_previa() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (b, _) = banco(&app, &token, e).await;
+    let csv = "Data;Histórico;Valor\n05/12/2026;\"PIX; Luz\";-150,00\n06/12/2026;TARIFA;-29,90";
+    let (s, p) = req(&app, "POST", &format!("/entidades/{e}/extrato/previa"), Some(&token), Some(json!({ "conteudo": csv }))).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!((p["separador"].clone(), p["linhas"][1][1].clone()), (json!(";"), json!("PIX; Luz")));
+    let uri = format!("/entidades/{e}/contas-bancarias/{b}/extrato");
+    let (s, _) = req(&app, "POST", &uri, Some(&token), Some(json!({ "formato": "csv", "conteudo": csv }))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let colunas = json!({ "data": 0, "descricao": 1, "valor": 2, "cabecalho": true });
+    let (s, v) = req(&app, "POST", &uri, Some(&token), Some(json!({ "formato": "csv", "conteudo": csv, "colunas": colunas }))).await;
+    assert_eq!((s, v["importadas"].clone()), (StatusCode::OK, json!(2)), "{v}");
+    assert_eq!(linha(&extrato_dezembro(&app, &token, e, b).await, "PIX; Luz")["valor"], -15_000);
+}
+
+#[tokio::test]
+async fn extrato_sugere_baixa_ate_5_dias_e_titulo_em_aberto() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (b, conta) = banco(&app, &token, e).await;
+    let luz = luz_de_dezembro(&app, &token, e).await;
+    let (s, pago) = baixar(&app, &token, e, luz, json!({ "data": "2026-12-03", "conta_pagamento": conta })).await;
+    assert_eq!(s, StatusCode::CREATED, "{pago}");
+    titulo_criado(&app, &token, e, json!({ "descricao": "Tarifa", "competencia": "2026-12-01", "vencimento": "2026-12-07", "valor": 2_990 })).await;
+    importar_ofx(&app, &token, e, b).await;
+    let x = extrato_dezembro(&app, &token, e, b).await;
+    let pix = &linha(&x, "PIX LUZ")["sugestoes"];
+    assert_eq!(pix["lancamentos"][0]["id"], pago["lancamento_id"]);
+    assert_eq!(pix["lancamentos"].as_array().unwrap().len(), 1);
+    assert_eq!(linha(&x, "TARIFA")["sugestoes"]["titulos"][0]["descricao"], "Tarifa");
+    let salario = &linha(&x, "SALARIO")["sugestoes"];
+    assert_eq!((salario["lancamentos"].clone(), salario["titulos"].clone()), (json!([]), json!([])));
+    assert_eq!(x["saldo_app"], -15_000);
+}
+
+#[tokio::test]
+async fn baixa_estornada_nao_e_sugerida() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (b, conta) = banco(&app, &token, e).await;
+    let luz = luz_de_dezembro(&app, &token, e).await;
+    let (_, pago) = baixar(&app, &token, e, luz, json!({ "data": "2026-12-03", "conta_pagamento": conta })).await;
+    let (s, v) = req(&app, "POST", &format!("/entidades/{e}/baixas/{}/estorno", pago["id"]), Some(&token),
+        Some(json!({ "data": "2026-12-04" }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    importar_ofx(&app, &token, e, b).await;
+    let x = extrato_dezembro(&app, &token, e, b).await;
+    let pix = &linha(&x, "PIX LUZ")["sugestoes"];
+    assert_eq!(pix["lancamentos"], json!([]));
+    assert_eq!(pix["titulos"][0]["id"], luz);
+}
+
+#[tokio::test]
+async fn conciliar_ligando_lancamento() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (b, conta) = banco(&app, &token, e).await;
+    let luz = luz_de_dezembro(&app, &token, e).await;
+    let (_, pago) = baixar(&app, &token, e, luz, json!({ "data": "2026-12-03", "conta_pagamento": conta })).await;
+    importar_ofx(&app, &token, e, b).await;
+    let x = extrato_dezembro(&app, &token, e, b).await;
+    let ligar = json!({ "lancamento_id": pago["lancamento_id"] });
+    let (s, v) = conciliar(&app, &token, e, linha(&x, "TARIFA"), ligar.clone()).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "valor diferente: {v}");
+    let (s, v) = conciliar(&app, &token, e, linha(&x, "PIX LUZ"), ligar.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, _) = conciliar(&app, &token, e, linha(&x, "PIX LUZ"), ligar).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, _) = conciliar(&app, &token, e, linha(&x, "TARIFA"), json!({ "ignorar": true, "conta": "5.2.3" })).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "duas ações");
+    let x = extrato_dezembro(&app, &token, e, b).await;
+    assert_eq!(linha(&x, "PIX LUZ")["situacao"], "conciliada");
+    assert_eq!(linha(&x, "PIX LUZ")["lancamento_id"], pago["lancamento_id"]);
+}
+
+#[tokio::test]
+async fn conciliar_dando_baixa_no_titulo() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (b, conta) = banco(&app, &token, e).await;
+    let luz = luz_de_dezembro(&app, &token, e).await;
+    let receber = titulo_criado(&app, &token, e, json!({ "tipo": "receber", "conta_resultado": "4.1.1" })).await;
+    importar_ofx(&app, &token, e, b).await;
+    let x = extrato_dezembro(&app, &token, e, b).await;
+    let (s, v) = conciliar(&app, &token, e, linha(&x, "TARIFA"), json!({ "titulo_id": receber })).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "saída com conta a receber: {v}");
+    // pago um dia depois do vencimento: o banco mostra 150, então não entra juro sugerido
+    let (s, v) = conciliar(&app, &token, e, linha(&x, "PIX LUZ"), json!({ "titulo_id": luz })).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let t = titulo(&app, &token, e, luz).await;
+    assert_eq!(t["situacao"], "pago");
+    assert_eq!((t["baixas"][0]["data"].clone(), t["baixas"][0]["encargos"].clone()), (json!("2026-12-05"), json!(0)));
+    assert_eq!(saldo_conta(&app, &token, e, &conta).await, -15_000);
+    assert_eq!(linha(&extrato_dezembro(&app, &token, e, b).await, "PIX LUZ")["situacao"], "conciliada");
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn conciliar_lancando_tarifa_e_salario() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (b, conta) = banco(&app, &token, e).await;
+    importar_ofx(&app, &token, e, b).await;
+    let x = extrato_dezembro(&app, &token, e, b).await;
+    let (s, _) = conciliar(&app, &token, e, linha(&x, "TARIFA"), json!({ "conta": conta })).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "a própria conta do banco");
+    let (s, v) = conciliar(&app, &token, e, linha(&x, "TARIFA"), json!({ "conta": "5.2.3" })).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = conciliar(&app, &token, e, linha(&x, "SALARIO"), json!({ "conta": "4.1.1", "historico": "Venda" })).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(saldo_conta(&app, &token, e, "5.2.3").await, 2_990);
+    assert_eq!(saldo_conta(&app, &token, e, &conta).await, 300_000 - 2_990);
+    let (_, l) = req(&app, "GET", &format!("/entidades/{e}/lancamentos/{}", v["lancamento_id"]), Some(&token), None).await;
+    assert_eq!(l["historico"], "Venda");
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn ignorar_e_desfazer() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (b, _) = banco(&app, &token, e).await;
+    importar_ofx(&app, &token, e, b).await;
+    let x = extrato_dezembro(&app, &token, e, b).await;
+    let tarifa = linha(&x, "TARIFA").clone();
+    let desfazer = format!("/entidades/{e}/extrato/{}/desfazer", tarifa["id"]);
+    let (s, _) = conciliar(&app, &token, e, &tarifa, json!({ "ignorar": true })).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(linha(&extrato_dezembro(&app, &token, e, b).await, "TARIFA")["situacao"], "ignorada");
+    req(&app, "POST", &desfazer, Some(&token), None).await;
+    assert_eq!(linha(&extrato_dezembro(&app, &token, e, b).await, "TARIFA")["situacao"], "pendente");
+    conciliar(&app, &token, e, &tarifa, json!({ "conta": "5.2.3" })).await;
+    let (s, v) = req(&app, "POST", &desfazer, Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(linha(&extrato_dezembro(&app, &token, e, b).await, "TARIFA")["situacao"], "pendente");
+    assert_eq!(saldo_conta(&app, &token, e, "5.2.3").await, 2_990, "desfazer não estorna");
+}
+
+#[tokio::test]
+async fn saldo_de_abertura_entra_no_banco_contra_patrimonio() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (b, conta) = banco(&app, &token, e).await;
+    let uri = |b: i64| format!("/entidades/{e}/contas-bancarias/{b}/saldo-abertura");
+    let (s, v) = req(&app, "POST", &uri(b), Some(&token), Some(json!({ "data": "2026-11-30", "valor": 100_000 }))).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(saldo_conta(&app, &token, e, &conta).await, 100_000);
+    assert_eq!(saldo_conta(&app, &token, e, "3.1").await.abs(), 100_000);
+    let (s, _) = req(&app, "POST", &uri(b), Some(&token), Some(json!({ "data": "2026-11-01", "valor": 5 }))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "segunda vez");
+    let (_, bancos) = req(&app, "GET", &format!("/entidades/{e}/contas-bancarias"), Some(&token), None).await;
+    assert_eq!(bancos[0]["saldo_abertura_lancamento_id"], v["lancamento_id"]);
+
+    let (b2, conta2) = banco(&app, &token, e).await;
+    let luz = luz_de_dezembro(&app, &token, e).await;
+    baixar(&app, &token, e, luz, json!({ "data": "2026-12-03", "conta_pagamento": conta2 })).await;
+    let (s, _) = req(&app, "POST", &uri(b2), Some(&token), Some(json!({ "data": "2026-12-05", "valor": 5 }))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "depois de um movimento");
+    let (s, _) = req(&app, "POST", &uri(b2), Some(&token), Some(json!({ "data": "2026-12-01", "valor": -5_000 }))).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(saldo_conta(&app, &token, e, &conta2).await, -5_000 - 15_000);
+    let (s, _) = req(&app, "POST", &uri(b2 + 1), Some(&token), Some(json!({ "data": "2026-12-01", "valor": 1 }))).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    sem_desbalanceados(&db).await;
+}
+
+fn backup_exemplo() -> Value {
+    json!({
+        "versao": 1,
+        "bills": [
+            { "id": "a1", "desc": "Aluguel", "bruto": 1000, "desconto": 0, "total": 1000, "paid": 0,
+              "venc": "2026-01-10", "cat": "Aluguel", "obs": "" },
+            { "id": "a2", "desc": "Fatura", "bruto": 500, "desconto": 20, "total": 480, "paid": 480,
+              "venc": "2026-01-20", "cat": "Cartão", "obs": "nubank", "pays": [{ "v": 480, "d": "2026-01-15" }] },
+            { "id": "a3", "desc": "Luz", "bruto": 100, "desconto": 0, "total": 100, "paid": 105,
+              "venc": "2026-01-05", "cat": "", "obs": "",
+              "pays": [{ "v": 60, "d": "2026-01-05" }, { "v": 45, "d": "2026-01-20" }] },
+        ],
+        "categorias": ["Aluguel", "Cartão"],
+        "fornecedores": [{ "nome": "Imobiliária", "tipo": "PJ", "chaveTipo": "CNPJ", "chave": "12345678000199" }],
+        "config": { "tema": "sistema" },
+        "renda": 6000,
+    })
+}
+
+async fn importar_backup(app: &Router, token: &str, e: i64, backup: Value) -> (StatusCode, Value) {
+    let corpo = json!({ "backup": backup, "conta_pagamento": "1.1.1" });
+    req(app, "POST", &format!("/entidades/{e}/importacao-antiga"), Some(token), Some(corpo)).await
+}
+
+async fn titulos_todos(app: &Router, token: &str, e: i64) -> Vec<Value> {
+    let (_, v) = req(app, "GET", &format!("/entidades/{e}/titulos?situacao=todos"), Some(token), None).await;
+    v.as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn backup_antigo_importa_tudo() {
+    let (app, db, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let (s, v) = importar_backup(&app, &token, e, backup_exemplo()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({ "contas": 3, "baixas": 3, "puladas": 0, "contatos": 1,
+                          "categorias_criadas": ["5.1.4 Cartão", "5.1.5 Outros"] }));
+    let titulos = titulos_todos(&app, &token, e).await;
+    let achar = |d: &str| titulos.iter().find(|t| t["descricao"] == d).unwrap().clone();
+    let fatura = achar("Fatura — nubank");
+    assert_eq!((fatura["situacao"].clone(), fatura["valor"].clone()), (json!("pago"), json!(48_000)));
+    assert_eq!((fatura["competencia"].clone(), fatura["conta_resultado"].clone()), (json!("2026-01-15"), json!("5.1.4")));
+    assert_eq!(achar("Luz")["situacao"], "pago");
+    assert_eq!(achar("Luz")["conta_resultado"], "5.1.5");
+    let aluguel = achar("Aluguel");
+    assert_eq!((aluguel["situacao"].clone(), aluguel["conta_resultado"].clone()), (json!("vencido"), json!("5.1.1")));
+    assert_eq!(saldo_conta(&app, &token, e, "5.2.1").await, 500, "juros pagos a mais na luz");
+    assert_eq!(saldo_conta(&app, &token, e, "1.1.1").await, -(48_000 + 10_500));
+    let (_, contatos) = req(&app, "GET", &format!("/entidades/{e}/contatos"), Some(&token), None).await;
+    assert_eq!((contatos[0]["nome"].clone(), contatos[0]["documento"].clone()), (json!("Imobiliária"), json!("12345678000199")));
+    sem_desbalanceados(&db).await;
+}
+
+#[tokio::test]
+async fn backup_reimportado_pula_contas() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    importar_backup(&app, &token, e, backup_exemplo()).await;
+    let (s, v) = importar_backup(&app, &token, e, backup_exemplo()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({ "contas": 0, "baixas": 0, "puladas": 3, "contatos": 0, "categorias_criadas": [] }));
+    assert_eq!(titulos_todos(&app, &token, e).await.len(), 3);
+}
+
+#[tokio::test]
+async fn backup_com_conta_invalida_nao_importa_nada() {
+    let (app, _, token) = logado().await;
+    let e = criar_entidade(&app, &token).await;
+    let mut backup = backup_exemplo();
+    backup["bills"][2]["venc"] = json!("");
+    let (s, v) = importar_backup(&app, &token, e, backup).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(v["erro"].as_str().unwrap().contains("conta 3 (\"Luz\")"), "{v}");
+    let uri = format!("/entidades/{e}/importacao-antiga");
+    let corpo = json!({ "backup": backup_exemplo(), "conta_pagamento": "2.1.1" });
+    let (s, _) = req(&app, "POST", &uri, Some(&token), Some(corpo)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "conta de pagamento fora do caixa");
+    // a 1ª conta, a categoria e o contato já foram gravados quando a baixa da 2ª falha: tudo volta
+    let corpo = json!({ "backup": backup_exemplo(), "conta_pagamento": "1.1.2.009" });
+    let (s, v) = req(&app, "POST", &uri, Some(&token), Some(corpo)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(v["erro"].as_str().unwrap().starts_with("conta \"Fatura — nubank\""), "{v}");
+    assert!(titulos_todos(&app, &token, e).await.is_empty());
+    let (_, contatos) = req(&app, "GET", &format!("/entidades/{e}/contatos"), Some(&token), None).await;
+    assert_eq!(contatos, json!([]));
+    let (_, contas) = req(&app, "GET", &format!("/entidades/{e}/contas"), Some(&token), None).await;
+    assert!(!contas.to_string().contains("Cartão"), "categoria criada não ficou");
 }

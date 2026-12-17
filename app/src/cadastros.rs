@@ -100,6 +100,7 @@ fn editar(item: ItemCadastro) {
         e.set_cad_novo(false);
         e.set_cad_onde("".into());
         e.set_cad_ativo(item.ativo);
+        e.set_cad_saldo_abertura(!c["saldo_abertura_lancamento_id"].is_null());
         e.set_cad_campos(Campos {
             nome: s(&c["nome"]).into(),
             documento: s(&c["documento"]).into(),
@@ -150,7 +151,7 @@ fn salvar(c: Campos) {
     // o código vem de todas as contas, inclusive as inativas, para não repetir um que já existe
     api::get(&ent("/contas?inativos=true"), move |todas| {
         let pai = local(|l| l.cad_pai.clone());
-        corpo["codigo"] = json!(formato::proximo_codigo(&pai, lista(&todas).iter().filter_map(|c| c["codigo"].as_str())));
+        corpo["codigo"] = json!(contabil::plano::proximo_codigo(&pai, lista(&todas).iter().filter_map(|c| c["codigo"].as_str())));
         api::post(&ent("/contas"), corpo, |_| salvou());
     });
 }

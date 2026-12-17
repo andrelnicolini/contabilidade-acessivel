@@ -178,9 +178,29 @@ impl Plano {
     }
 }
 
+/// Código da próxima subconta de `pai`: maior filho direto + 1, comparando números ("5.1.10" vem depois de "5.1.9").
+pub fn proximo_codigo<'a>(pai: &str, codigos: impl IntoIterator<Item = &'a str>) -> String {
+    let prefixo = format!("{pai}.");
+    let maior = codigos
+        .into_iter()
+        .filter_map(|c| c.strip_prefix(&prefixo)?.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("{pai}.{}", maior + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proximo_codigo_de_subconta() {
+        assert_eq!(proximo_codigo("5.2", []), "5.2.1");
+        assert_eq!(proximo_codigo("5.1", ["5.1.1", "5.1.2", "5.1.6"]), "5.1.7");
+        assert_eq!(proximo_codigo("5.1", ["5.1.9", "5.1.10"]), "5.1.11");
+        // neto, outro pai e o próprio pai não contam
+        assert_eq!(proximo_codigo("5.1", ["5.1", "5.1.2", "5.1.2.1", "5.2.5", "5.10.9"]), "5.1.3");
+    }
 
     #[test]
     fn modelos_tem_as_contas_dos_eventos() {
